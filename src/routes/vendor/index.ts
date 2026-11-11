@@ -48,6 +48,7 @@ import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
 import { vendorPaymentRoutes } from '../../features/payments/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
+import { vendorProjectScheduleRoutes } from '../../features/project-schedule/index.js';
 import {
   vendorOverviewRoutes,
   vendorProfileRoutes,
@@ -129,6 +130,9 @@ orgScoped.use('/orders', vendorOrdersRoutes);
 // chat.vendor.routes.ts). Same handlers as the customer tree (chat.controller.ts); the service
 // gates on the RFQ share, so only a project actually given to this vendor is reachable.
 orgScoped.use('/projects/:projectId/chat', vendorChatRoutes);
+// The vendor's own schedule on a project shared with it (docs/47). Gated on the RFQ share, like
+// chat above.
+orgScoped.use('/projects/:projectId/schedule', vendorProjectScheduleRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 

@@ -1457,6 +1457,13 @@
       "when": 1793864095317,
       "tag": "0206_add-fixed-emails-to-recipient-policies",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1794375854942,
+      "tag": "0207_add-project-schedules",
+      "breakpoints": true
     }
   ]
 }

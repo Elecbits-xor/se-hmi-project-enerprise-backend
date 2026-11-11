@@ -384,6 +384,12 @@ export type BoxBuildDashboardPhase = (typeof BOX_BUILD_DASHBOARD_PHASES)[number]
  * The project kinds quoted through an RFQ with a single accepted seller: component sourcing,
  * fabrication and assembly. A box build is not here; its quotes and production work differently.
  */
+/**
+ * How many versions a project schedule keeps (docs/47). Each add, edit or delete saves one; past
+ * this many, the oldest is dropped. Enforced by a CHECK on `project_schedules.versions` too.
+ */
+export const PROJECT_SCHEDULE_MAX_VERSIONS = 5;
+
 export const QUOTED_PROJECT_TYPES = [
   'component_sourcing',
   'pcb_fabrication',

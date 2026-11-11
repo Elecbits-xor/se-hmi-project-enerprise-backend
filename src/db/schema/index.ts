@@ -43,6 +43,7 @@ export * from './org-terms.js';
 export * from './po-pi.js';
 export * from './projects.js';
 export * from './project-references.js';
+export * from './project-schedules.js';
 export * from './quotes.js';
 export * from './relationships.js';
 export * from './rfq.js';

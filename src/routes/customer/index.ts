@@ -49,6 +49,7 @@ import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { customerPoPiRoutes } from '../../features/po-pi/index.js';
 import { projectReferenceRoutes } from '../../features/project-references/index.js';
+import { projectScheduleRoutes } from '../../features/project-schedule/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { customerRfqRoutes } from '../../features/rfq/index.js';
@@ -104,6 +105,8 @@ orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
 // Ahead of `/projects` for the same reason as the chat router above — a prefix match would
 // otherwise run authenticate + loadMembership twice on every call.
 orgScoped.use('/projects/:projectId/references', projectReferenceRoutes);
+// The vendors' schedules on this project, read-only here (docs/47). Ahead of `/projects` too.
+orgScoped.use('/projects/:projectId/schedule', projectScheduleRoutes);
 orgScoped.use('/projects', projectsRoutes);
 /*
  * `/sourcing` — the name since the feature began sourcing mechanical and other materials,

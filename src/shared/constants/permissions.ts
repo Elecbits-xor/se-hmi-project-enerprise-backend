@@ -284,6 +284,12 @@ export const PERMISSIONS = {
     DELETE: 'project-reference:delete',
     VIEW: 'project-reference:view',
   },
+  PROJECT_SCHEDULE: {
+    CREATE: 'project-schedule:create',
+    DELETE: 'project-schedule:delete',
+    UPDATE: 'project-schedule:update',
+    VIEW: 'project-schedule:view',
+  },
   RECEIPT: {
     VIEW: 'receipt:view',
   },

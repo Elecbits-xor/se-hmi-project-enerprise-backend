@@ -2263,6 +2263,46 @@
       "action": "delete",
       "portalType": "customer",
       "description": "Delete project references."
+    },
+    {
+      "id": "perm_customer_project_schedule_view",
+      "key": "project-schedule:view",
+      "resource": "project-schedule",
+      "action": "view",
+      "portalType": "customer",
+      "description": "View the vendors' schedules on a project."
+    },
+    {
+      "id": "perm_vendor_project_schedule_view",
+      "key": "project-schedule:view",
+      "resource": "project-schedule",
+      "action": "view",
+      "portalType": "vendor",
+      "description": "View your own schedule on a project shared with you."
+    },
+    {
+      "id": "perm_vendor_project_schedule_create",
+      "key": "project-schedule:create",
+      "resource": "project-schedule",
+      "action": "create",
+      "portalType": "vendor",
+      "description": "Add a stage to your schedule on a project."
+    },
+    {
+      "id": "perm_vendor_project_schedule_update",
+      "key": "project-schedule:update",
+      "resource": "project-schedule",
+      "action": "update",
+      "portalType": "vendor",
+      "description": "Edit a stage on your schedule."
+    },
+    {
+      "id": "perm_vendor_project_schedule_delete",
+      "key": "project-schedule:delete",
+      "resource": "project-schedule",
+      "action": "delete",
+      "portalType": "vendor",
+      "description": "Delete a stage from your schedule."
     }
   ],
   "permissionGroups": [
@@ -3313,6 +3353,22 @@
       "portalType": "customer",
       "orgId": null,
       "description": "View, create and delete project references."
+    },
+    {
+      "id": "grp_customer_project_schedule",
+      "key": "customer-project-schedule",
+      "name": "Project Schedule",
+      "portalType": "customer",
+      "orgId": null,
+      "description": "View the vendors' schedules on a project."
+    },
+    {
+      "id": "grp_vendor_project_schedule",
+      "key": "vendor-project-schedule",
+      "name": "Project Schedule",
+      "portalType": "vendor",
+      "orgId": null,
+      "description": "View and edit your schedule on a project."
     }
   ],
   "permissionGroupChildren": [
@@ -3635,6 +3691,10 @@
     {
       "parentGroupId": "grp_vendor_notifications",
       "childGroupId": "grp_vendor_notification_read_all"
+    },
+    {
+      "parentGroupId": "grp_customer_projects",
+      "childGroupId": "grp_customer_project_schedule"
     }
   ],
   "permissionGroupPermissions": [
@@ -5729,6 +5789,46 @@
     {
       "groupId": "grp_customer_standard_access",
       "permissionId": "perm_customer_project_reference_delete"
+    },
+    {
+      "groupId": "grp_customer_project_schedule",
+      "permissionId": "perm_customer_project_schedule_view"
+    },
+    {
+      "groupId": "grp_customer_standard_access",
+      "permissionId": "perm_customer_project_schedule_view"
+    },
+    {
+      "groupId": "grp_vendor_project_schedule",
+      "permissionId": "perm_vendor_project_schedule_view"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_project_schedule_view"
+    },
+    {
+      "groupId": "grp_vendor_project_schedule",
+      "permissionId": "perm_vendor_project_schedule_create"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_project_schedule_create"
+    },
+    {
+      "groupId": "grp_vendor_project_schedule",
+      "permissionId": "perm_vendor_project_schedule_update"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_project_schedule_update"
+    },
+    {
+      "groupId": "grp_vendor_project_schedule",
+      "permissionId": "perm_vendor_project_schedule_delete"
+    },
+    {
+      "groupId": "grp_vendor_standard_access",
+      "permissionId": "perm_vendor_project_schedule_delete"
     }
   ],
   "permissionDependencies": [
@@ -6431,6 +6531,18 @@
     {
       "permissionId": "perm_vendor_receipt_view",
       "dependsOnPermissionId": "perm_vendor_payment_view"
+    },
+    {
+      "permissionId": "perm_vendor_project_schedule_create",
+      "dependsOnPermissionId": "perm_vendor_project_schedule_view"
+    },
+    {
+      "permissionId": "perm_vendor_project_schedule_update",
+      "dependsOnPermissionId": "perm_vendor_project_schedule_view"
+    },
+    {
+      "permissionId": "perm_vendor_project_schedule_delete",
+      "dependsOnPermissionId": "perm_vendor_project_schedule_view"
     }
   ]
 }
