@@ -43,6 +43,6 @@ customerVendorRoutes.get(
 
 customerVendorRoutes.post(
   '/:id/remove',
-  checkPermission(PERMISSIONS.VENDOR_LINK.REMOVE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.VENDOR_LINK.REMOVE),
   relationshipsController.removeVendor,
 );

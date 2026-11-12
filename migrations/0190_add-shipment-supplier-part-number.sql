@@ -1,0 +1,1 @@
+ALTER TABLE "shipment_items" ADD COLUMN "supplier_part_number" text;

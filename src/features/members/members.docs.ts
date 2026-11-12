@@ -21,13 +21,16 @@ export const registerMembersDocs = (registry: OpenAPIRegistry): void => {
       method: 'get',
       path: base,
       tags,
-      summary: "List the org's members (owner only)",
+      summary: "List the org's members",
+      description:
+        "Every member of the org on the caller's portal. Open to any member, so a teammate can " +
+        'be picked anywhere one is needed; changing the roster stays owner-only.',
       security: [{ bearerAuth: [] }],
       request: { params: orgIdParam },
       responses: {
         200: jsonResponse('The org roster', z.array(orgMemberSchema)),
         401: errorResponse('Not authenticated'),
-        403: errorResponse('Not the org owner'),
+        403: errorResponse('Not a member of the org'),
         default: errorResponse('Unexpected error'),
       },
     });

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -55,6 +56,19 @@ export const projects = pgTable(
      * quoted project editable again.
      */
     sharedAt: timestamp('shared_at', { withTimezone: true }),
+
+    /**
+     * Whether Xoro, the AI assistant, is switched on for this project. Off until Elecbits turns
+     * it on, project by project, so nobody meets the assistant before it has been tested.
+     *
+     * On the shared identity rather than a detail table so one flag covers every kind of
+     * project, and one read answers for all of them (`GET /me/ask-ai/projects`).
+     *
+     * It gates the UI only: the widget renders on the pages of a project that has it on. The
+     * chat itself is a separate service that never reads this column, so it is a rollout switch,
+     * not an access control.
+     */
+    askAiEnabled: boolean('ask_ai_enabled').notNull().default(false),
 
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

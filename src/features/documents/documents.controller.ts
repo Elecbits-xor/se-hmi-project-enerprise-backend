@@ -3,6 +3,8 @@ import createError from 'http-errors';
 import type { PortalType } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
 import { inlineDisposition } from '../../shared/s3.js';
+import { documentEvents } from '../notifications/emitters/documents.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createDocumentsRepository } from './documents.repository.js';
 import type {
   CreateDocumentSharesInput,
@@ -13,7 +15,10 @@ import { createDocumentsService } from './documents.service.js';
 
 /** Composition root: wire the service with the repository bound to the request-scoped db. */
 const service = (req: Request) =>
-  createDocumentsService({ repo: createDocumentsRepository(req.db) });
+  withNotifications(
+    createDocumentsService({ repo: createDocumentsRepository(req.db) }),
+    documentEvents,
+  );
 
 /**
  * The caller's own org AND face, from the membership `loadMembership` resolved — never a

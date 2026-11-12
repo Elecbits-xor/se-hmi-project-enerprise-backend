@@ -4,7 +4,7 @@ import { env } from '../../config/env.js';
 import type { OrgFace, PortalType } from '../../shared/constants/constants.js';
 import { cognitoConfirmSignUp, cognitoSignUp } from '../../shared/cognito.js';
 import { sendEmail } from '../../shared/email.js';
-import type { PermissionsService } from '../permissions/permissions.service.js';
+import type { PermissionsService } from '../permissions/permissions.types.js';
 import { toInvitation } from './invitations.dto.js';
 import type {
   InvitationRow,

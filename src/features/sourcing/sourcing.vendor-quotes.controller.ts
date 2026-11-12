@@ -6,6 +6,8 @@ import {
   createDistributorCategoriesRepository,
   createDistributorCategoriesService,
 } from '../distributor-categories/index.js';
+import { sourcingQuoteEvents } from '../notifications/emitters/sourcing.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createMirrorRepository } from './sourcing.mirror.repository.js';
 import { createSourcingVendorQuotesRepository } from './sourcing.vendor-quotes.repository.js';
@@ -19,18 +21,21 @@ import type {
 /** Composition root: the quoting service with a request-scoped repository + logger, and the RFQ
  *  service that gates vendor access and carries the submitted/pending status. */
 const service = (req: Request) =>
-  createSourcingVendorQuotesService({
-    repo: createSourcingVendorQuotesRepository(req.db),
-    mirror: createMirrorRepository(req.db),
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    // What a catalogued part files under, for the component block on each quotable line — the
-    // same service the customer's quotations read it through, so the two grids agree.
-    distributorCategories: createDistributorCategoriesService({
-      repo: createDistributorCategoriesRepository(req.db),
+  withNotifications(
+    createSourcingVendorQuotesService({
+      repo: createSourcingVendorQuotesRepository(req.db),
+      mirror: createMirrorRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      // What a catalogued part files under, for the component block on each quotable line — the
+      // same service the customer's quotations read it through, so the two grids agree.
+      distributorCategories: createDistributorCategoriesService({
+        repo: createDistributorCategoriesRepository(req.db),
+        log: req.log,
+      }),
       log: req.log,
     }),
-    log: req.log,
-  });
+    sourcingQuoteEvents,
+  );
 
 /**
  * HTTP layer for component-sourcing vendor quotes, mounted on the vendor tree at

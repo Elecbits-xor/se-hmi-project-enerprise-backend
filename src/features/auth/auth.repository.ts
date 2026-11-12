@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import createError from 'http-errors';
 import type { DbClient } from '../../db/client.js';
 import { memberships, organizations, users } from '../../db/schema/index.js';
@@ -157,6 +157,27 @@ export const createAuthRepository = (db: DbClient) => ({
       .innerJoin(organizations, eq(memberships.orgId, organizations.id))
       .where(eq(users.email, email))
       .orderBy(organizations.name, organizations.id, memberships.portalType),
+
+  /** The member a just-confirmed user signed up as: their newest membership, the owner one
+   *  `/signup` created. Undefined when they have none. */
+  findNewestMembershipByEmail: async (
+    email: string,
+  ): Promise<
+    { membershipId: string; orgId: string; portalType: PortalType } | undefined
+  > => {
+    const rows = await db.orm
+      .select({
+        membershipId: memberships.id,
+        orgId: memberships.orgId,
+        portalType: memberships.portalType,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(users.email, email))
+      .orderBy(desc(memberships.createdAt))
+      .limit(1);
+    return rows[0];
+  },
 
   /** Mark the email verified once Cognito confirms it. */
   markEmailVerified: async (email: string): Promise<void> => {

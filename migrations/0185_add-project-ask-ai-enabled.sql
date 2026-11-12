@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "ask_ai_enabled" boolean DEFAULT false NOT NULL;

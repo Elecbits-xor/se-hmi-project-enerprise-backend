@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { boxbuildProjectEvents } from '../notifications/emitters/boxbuild.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { isBoxBuildSection, type BoxBuildSectionKey } from './boxbuild-sections/index.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
@@ -26,13 +28,16 @@ import { createBoxBuildService } from './boxbuild.service.js';
  *  transaction, so the service needs only the box build repository. `db` is passed as well
  *  because a checklist file edit opens its own transaction and builds its repository on it. */
 const service = (req: Request) =>
-  createBoxBuildService({
-    db: req.db,
-    repo: createBoxBuildRepository(req.db),
-    poPi: createPoPiRepository(req.db),
-    phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
-    queries: createBoxBuildQueriesRepository(req.db),
-  });
+  withNotifications(
+    createBoxBuildService({
+      db: req.db,
+      repo: createBoxBuildRepository(req.db),
+      poPi: createPoPiRepository(req.db),
+      phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
+      queries: createBoxBuildQueriesRepository(req.db),
+    }),
+    boxbuildProjectEvents,
+  );
 
 /** The org every handler here works in. Resolved from the membership, never the body. */
 const orgIdOf = (req: Request): string => {

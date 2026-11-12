@@ -7,22 +7,27 @@ import { createInwardLineCategoriesService } from '../inward/inward.line-categor
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { iqcEvents } from '../notifications/emitters/quality.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createIqcRepository } from './iqc.repository.js';
 import { createIqcService } from './iqc.service.js';
 
 const service = (req: Request) =>
-  createIqcService({
-    repo: createIqcRepository(req.db),
-    db: req.db,
-    log: req.log,
-    lineCategories: createInwardLineCategoriesService({
-      inwardRepo: createInwardRepository(req.db),
-      distributorCategories: createDistributorCategoriesService({
-        repo: createDistributorCategoriesRepository(req.db),
-        log: req.log,
+  withNotifications(
+    createIqcService({
+      repo: createIqcRepository(req.db),
+      db: req.db,
+      log: req.log,
+      lineCategories: createInwardLineCategoriesService({
+        inwardRepo: createInwardRepository(req.db),
+        distributorCategories: createDistributorCategoriesService({
+          repo: createDistributorCategoriesRepository(req.db),
+          log: req.log,
+        }),
       }),
     }),
-  });
+    iqcEvents,
+  );
 
 const context = (req: Request): { orgId: string; membershipId: string } => {
   if (!req.membership) throw createError(403, 'No organization membership');

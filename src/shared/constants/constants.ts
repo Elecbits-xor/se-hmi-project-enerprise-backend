@@ -218,7 +218,29 @@ export const GHP_ORG_SLUG = 'ghp';
  * JLCPCB is not here: it is a board fab, not a parts distributor, and `offer_source` has no
  * value for it.
  */
-export const DISTRIBUTOR_ORG_SLUGS = ['digikey', 'mouser'] as const;
+export const DIGIKEY_ORG_SLUG = 'digikey';
+export const MOUSER_ORG_SLUG = 'mouser';
+
+// Named individually above so each seed can say which org it is seeding, and composed here so
+// the list and the names cannot drift apart. Still a tuple of literals: `as const` over two
+// `const` strings types identically to the inline array this replaced.
+export const DISTRIBUTOR_ORG_SLUGS = [DIGIKEY_ORG_SLUG, MOUSER_ORG_SLUG] as const;
+
+/*
+ * The recipients the platform adds to a project itself, which an RFQ cannot be withdrawn from:
+ * elecbits (on every project, at creation), the parts distributors (on a sourcing copy), and the
+ * board house and assembly factory elecbits sources through (on its fab and assembly copies).
+ *
+ * None of them was sent the RFQ by a person, and each is load-bearing: the distributors and the
+ * board house price the copy by API, and elecbits' share is what auto-sourcing copies from.
+ * Withdrawing one would leave a project half-sourced, so the unsend refuses them by slug.
+ */
+export const DEFAULT_RFQ_RECIPIENT_SLUGS: readonly string[] = [
+  ELECBITS_ORG_SLUG,
+  ...DISTRIBUTOR_ORG_SLUGS,
+  JLCPCB_ORG_SLUG,
+  GHP_ORG_SLUG,
+];
 
 /*
  * What KIND of bill of materials a sourcing project holds, and therefore who prices it.
@@ -359,154 +381,24 @@ export const BOX_BUILD_DASHBOARD_PHASES = [
 export type BoxBuildDashboardPhase = (typeof BOX_BUILD_DASHBOARD_PHASES)[number];
 
 /**
- * The project kinds the timeline below describes. Fab and assembly move through the same
- * stages as component sourcing — RFQ, quote, PO/PI, order, payment, delivery, inspection — on the
- * same tables, with a single accepted seller. A box build is not here: its production stages are
- * a journey of their own.
+ * The project kinds quoted through an RFQ with a single accepted seller: component sourcing,
+ * fabrication and assembly. A box build is not here; its quotes and production work differently.
  */
-export const TIMELINE_PROJECT_TYPES = [
+/**
+ * How many versions a project schedule keeps (docs/47). Each add, edit or delete saves one; past
+ * this many, the oldest is dropped. Enforced by a CHECK on `project_schedules.versions` too.
+ */
+export const PROJECT_SCHEDULE_MAX_VERSIONS = 5;
+
+export const QUOTED_PROJECT_TYPES = [
   'component_sourcing',
   'pcb_fabrication',
   'pcb_assembly',
 ] as const satisfies readonly ProjectType[];
-export type TimelineProjectType = (typeof TIMELINE_PROJECT_TYPES)[number];
+export type QuotedProjectType = (typeof QUOTED_PROJECT_TYPES)[number];
 
-export const isTimelineProjectType = (type: ProjectType): type is TimelineProjectType =>
-  (TIMELINE_PROJECT_TYPES as readonly string[]).includes(type);
-
-/**
- * A project's timeline, in order. Nothing stores it: every stage is a fact
- * another table already owns (a recipient's status, an agreement's PI response, an order's
- * payment state, a receipt's GRN), so `sourcing.timeline.ts` derives it on read and it cannot
- * disagree with the records it summarises.
- *
- * RFQ_SENT and VENDOR_QUOTES are optional — a customer may buy from the platform's quote alone —
- * which is why the timeline can report a stage as skipped rather than pending.
- */
-export const SOURCING_TIMELINE_STAGES = [
-  'PROJECT_CREATED',
-  'ELECBITS_QUOTE',
-  'RFQ_SENT',
-  'VENDOR_QUOTES',
-  'QUOTE_ACCEPTED',
-  'PO_PI',
-  'ORDER_PLACED',
-  'PAYMENT',
-  'READY_TO_DISPATCH',
-  'DISPATCHED',
-  'DELIVERED',
-  'GATE_ENTRY',
-  'GRN_ISSUED',
-  'QUALITY',
-  'COMPLETED',
-] as const;
-export type SourcingTimelineStage = (typeof SOURCING_TIMELINE_STAGES)[number];
-
-/**
- * The stages that run once per seller rather than once per project. A PO/PI agreement, an
- * order and its shipments are each one per (project, vendor), so from PO_PI onward the platform
- * and every accepted vendor move on their own track.
- */
-export const SOURCING_VENDOR_STAGES = [
-  'PO_PI',
-  'ORDER_PLACED',
-  'PAYMENT',
-  'READY_TO_DISPATCH',
-  'DISPATCHED',
-  'DELIVERED',
-  'GATE_ENTRY',
-  'GRN_ISSUED',
-  'QUALITY',
-] as const satisfies readonly SourcingTimelineStage[];
-export type SourcingVendorStage = (typeof SOURCING_VENDOR_STAGES)[number];
-
-/**
- * One seller's movement, step by step — the same track as SOURCING_VENDOR_STAGES, with the PO/PI
- * split into its four stamps. After the PI: checkout places the order, payment follows, the
- * vendor marks the shipment ready, dispatched and delivered in OMS, the buyer's gate records the
- * arrival, the GRN is issued, and IQC (with any NCR it raises) closes it out.
- */
-export const SOURCING_VENDOR_MILESTONES = [
-  'PO_ISSUED',
-  'PO_ACCEPTED',
-  'PI_ISSUED',
-  'PI_ACCEPTED',
-  'ORDER_PLACED',
-  'PAID',
-  'READY_TO_DISPATCH',
-  'DISPATCHED',
-  'DELIVERED',
-  'GATE_ENTRY',
-  'GRN_ISSUED',
-  'QUALITY_CLEARED',
-] as const;
-export type SourcingVendorMilestone = (typeof SOURCING_VENDOR_MILESTONES)[number];
-
-/**
- * The timeline a VENDOR sees on a project shared with it: its own journey only, from the RFQ
- * arriving to its goods clearing the buyer's inspection. Never the project rail — that would
- * show the customer's other vendors, and whether they quoted, to a competitor.
- */
-export const SOURCING_SELLER_VIEW_STAGES = [
-  'RFQ_RECEIVED',
-  'QUOTE_SUBMITTED',
-  'QUOTE_ACCEPTED',
-  ...SOURCING_VENDOR_MILESTONES,
-] as const;
-export type SourcingSellerViewStage = (typeof SOURCING_SELLER_VIEW_STAGES)[number];
-
-/**
- * The customer's order tracker: five steps, each opening onto the events inside it. A coarser
- * reading of SOURCING_TIMELINE_STAGES — see `sourcing.journey.ts` for which stage closes which.
- */
-export const SOURCING_JOURNEY_STEPS = [
-  'PROJECT_CREATED',
-  'RFQ_SENT',
-  'QUOTE_ACCEPTED',
-  'PAYMENT',
-  'DELIVERED',
-] as const;
-export type SourcingJourneyStep = (typeof SOURCING_JOURNEY_STEPS)[number];
-
-/** Every event the tracker can show under a step. The client words them; the server dates them. */
-export const SOURCING_JOURNEY_EVENT_CODES = [
-  'project_created',
-  'rfq_sent',
-  'quote_received',
-  'quote_pending',
-  'quote_accepted',
-  'po_issued',
-  'po_accepted',
-  'po_rejected',
-  'pi_issued',
-  'pi_accepted',
-  'pi_rejected',
-  'order_placed',
-  'installment_due',
-  'installment_paid',
-  'shipment_ready',
-  'shipment_dispatched',
-  'shipment_tracking',
-  'shipment_expected',
-  'shipment_delivered',
-  'gate_entry',
-  'grn_issued',
-  'iqc_passed',
-  'iqc_failed',
-  'ncr_raised',
-  'ncr_closed',
-  'stock_added',
-  'delivery_done',
-] as const;
-export type SourcingJourneyEventCode = (typeof SOURCING_JOURNEY_EVENT_CODES)[number];
-
-export const SOURCING_STAGE_STATES = [
-  'completed',
-  'current',
-  'pending',
-  'skipped',
-] as const;
-export type SourcingStageState = (typeof SOURCING_STAGE_STATES)[number];
+export const isQuotedProjectType = (type: ProjectType): type is QuotedProjectType =>
+  (QUOTED_PROJECT_TYPES as readonly string[]).includes(type);
 
 // --- Box build production ----------------------------------------------------
 // Text + Zod rather than pgEnums, for the reason the section statuses are: the shop floor
@@ -1352,8 +1244,71 @@ export const SHIPMENT_DOCUMENT_KINDS = [
   'delivery_challan',
   'e_way_bill',
   'tax_invoice',
+  // The carton sticker we print and put on the boxes (docs/46). The second kind we ISSUE
+  // rather than receive, which is why `shipment_documents_generated_kind` had to stop naming
+  // the challan as the only one we are allowed to produce.
+  'shipping_label',
 ] as const;
 export type ShipmentDocumentKind = (typeof SHIPMENT_DOCUMENT_KINDS)[number];
+
+/**
+ * The kinds we produce ourselves, as opposed to the ones that can only arrive as a file.
+ *
+ * The code half of the `shipment_documents_generated_kind` CHECK: a generated row is one of
+ * the kinds we issue. Kept beside the list it filters so adding a fourth role makes the
+ * question "do we issue this?" unavoidable.
+ */
+export const GENERATED_SHIPMENT_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'shipping_label',
+] as const;
+
+/**
+ * The kinds a vendor may ATTACH a file for.
+ *
+ * Everything the platform does not produce itself, which today is everything except the
+ * shipping label: the label is rendered, filed and re-rendered by the server, so an upload into
+ * that slot would be a second answer to a question the server already answers — and it would be
+ * replaced by the next `ready` or `dispatch` anyway.
+ *
+ * A challan IS here despite being one we can issue, because a challan cut OUTSIDE this system is
+ * an ordinary attachment.
+ */
+export const UPLOADABLE_SHIPMENT_DOCUMENT_KINDS = [
+  'delivery_challan',
+  'e_way_bill',
+  'tax_invoice',
+] as const;
+
+/**
+ * Is this consignment leaving the country? A DECLARATION, not a derivation (docs/46 decision 6).
+ *
+ * `shipTo.country !== shipFrom.country` looks free, but international changes which documents
+ * are legally required — a commercial invoice and a shipping bill rather than an e-way bill —
+ * and a customs officer may act on it. Something an officer acts on is not inferred from the
+ * casing of a free-text field, which live data already has four spellings of.
+ */
+export const SHIPMENT_TYPES = ['national', 'international'] as const;
+export type ShipmentType = (typeof SHIPMENT_TYPES)[number];
+
+/**
+ * How the goods travel, in the e-way bill portal's own vocabulary.
+ *
+ * Aligned to the government's master codes list (road 1, rail 2, air 3, sea 4) because the
+ * portal is the one place this is legally consumed, and a value that merely looks sensible to
+ * us would need translating at the boundary — which is a place for the two to disagree.
+ * `courier` has no code of its own; it travels as road.
+ *
+ * Source: https://docs.ewaybillgst.gov.in/apidocs/master-codes-list.html
+ */
+export const SHIPMENT_TRANSPORT_MODES = [
+  'road',
+  'rail',
+  'air',
+  'sea',
+  'courier',
+] as const;
+export type ShipmentTransportMode = (typeof SHIPMENT_TRANSPORT_MODES)[number];
 
 /*
  * Where the file came from. Only the challan is ours to issue — an e-way bill is numbered by the
@@ -1574,8 +1529,8 @@ export type MaterialType = (typeof MATERIAL_TYPES)[number];
  * receipt line, a GRN line and an issue slip, and the moment two of them spell pieces differently
  * ('pcs' vs 'PCS' vs 'nos') no report can add them up.
  *
- * An enum rather than the loose `text` that `order_items.unit` and `invoice_items.unit` carry.
- * Those two are BILLING labels printed on a document, where an odd value is cosmetic; a receiving
+ * An enum rather than the loose `text` that `invoice_items.unit` still carries. That one is a
+ * BILLING label printed on a document, where an odd value is cosmetic; a receiving
  * unit is arithmetic — it decides whether 500 received against 500 ordered is a match — so an
  * unrecognised one has to be impossible rather than storable.
  *
@@ -1865,8 +1820,8 @@ export const DEFAULT_CONTAINER_STATUS: ContainerStatus = 'active';
  * business already sells in. Bare fabrication is priced per square decimetre or square inch, and
  * laminate, stencil foil and solder mask are bought by area — without the dimension those units
  * would have to file themselves under `length`, which is exactly the pairing a conversion must
- * never make. `time` covers the hours that `order_items.unit` and `invoice_items.unit` already
- * name in their own comments (engineering, NRE, rework, machine time) and the days or months
+ * never make. `time` covers the hours that `invoice_items.unit` already names in its own
+ * comment (engineering, NRE, rework, machine time) and the days or months
  * `grn_packages.shelf_life_unit` records as free text.
  *
  * Deliberately NOT members: `currency` (money is its own system — integer minor units plus a
@@ -2037,10 +1992,21 @@ export const DEFAULT_PAYMENT_CURRENCY = 'INR';
 // our distributors (DigiKey/Mouser) quote in USD by default.
 export const DEFAULT_OFFER_CURRENCY = 'USD';
 
-// Smallest chargeable order/installment amount, in minor units. Below this the provider
-// rejects the charge (Razorpay's INR floor is 100 paise = ₹1). Currency-specific — revisit
-// with the deferred multi-currency/FX work; INR-only for now. See docs/12.
-export const MIN_CHARGE_AMOUNT_MINOR = 100;
+// Smallest chargeable order/installment amount, in minor units of the ORDER's currency. Below
+// this the provider rejects the charge (Razorpay's INR floor is 100 paise = ₹1).
+//
+// Total over `Currency` on purpose: orders are billed in the currency they were quoted in, so a
+// new currency must state its own floor rather than inherit the rupee one — the map fails to
+// compile until it does. See docs/12.
+export const MIN_CHARGE_AMOUNT_MINOR: Record<Currency, number> = {
+  INR: 100, // ₹1
+  USD: 100, // $1 — above Razorpay's international floor, and a sane smallest instalment.
+};
+
+// Most parts a single order may be split into. Bounds the installment rows one checkout can
+// create, and is the SAME number the preview reports as `maxInstallments` — a preview that
+// advertised more than the request schema accepts would be offering a split that 400s.
+export const MAX_INSTALLMENTS = 12;
 
 // Upper bound on billable lines in a single checkout — a DoS guard on request size, not a
 // domain limit. Generous for real electronics BOMs; bump if a legitimate BOM exceeds it.
@@ -2090,27 +2056,10 @@ export const PNP_LAYER_TOKENS = ['layer', 'side'] as const;
 // ('x' / 'y') in the parser, so "Center X" / "Mid Y" / "PosX" / bare "X" all resolve — see
 // classifyHeaderCell in pnp.parser.ts.
 
-// --- Submissions (the "consult" section; feedback later) --------------------
-// A single polymorphic table; `kind` is the discriminator. Both are listed now so adding
-// feedback needs no `ALTER TYPE`.
-export const SUBMISSION_KINDS = ['consult', 'feedback'] as const;
-export type SubmissionKind = (typeof SUBMISSION_KINDS)[number];
-
+// --- Submissions (feedback to the Elecbits team) ----------------------------
 export const SUBMISSION_STATUSES = ['open', 'closed'] as const;
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
 export const DEFAULT_SUBMISSION_STATUS: SubmissionStatus = 'open';
-
-// The categories a customer can consult about (the chips in the UI). Stored as slugs on
-// `submissions.category`; validated by Zod at the boundary, not a DB enum (feedback and future
-// kinds won't share this set).
-export const CONSULT_CATEGORIES = [
-  'procurement',
-  'research_and_development',
-  'finance',
-  'dfma',
-  'engineering',
-] as const;
-export type ConsultCategory = (typeof CONSULT_CATEGORIES)[number];
 
 // --- Incoming Quality Control (IQC) -----------------------------------------
 export const IQC_INSPECTION_METHODS = ['sample_based', '100_percent'] as const;
@@ -2391,12 +2340,19 @@ export const STORAGE_RULE_MAX_TARGETS = 500;
 
 /**
  * Where a line's category came from, so a screen can tell a person's choice from the automatic
- * one: `manual` chosen by hand on the line, `default` set from the BOM's kind when the project was
- * created (a mechanical or other-material line has no catalogue part to file it by), `mapped` its
- * distributor category maps to it, `keyword` the catalogue's own words placed it, `none` nothing
- * did and it is `Oth`.
+ * one: `inventory` the org's own part says so, `manual` chosen by hand on the line, `default` set
+ * from the BOM's kind when the project was created (a mechanical or other-material line has no
+ * catalogue part to file it by), `mapped` its distributor category maps to it, `keyword` the
+ * catalogue's own words placed it, `none` nothing did and it is `Oth`.
+ *
+ * `inventory` outranks even `manual`, which looks backwards and is not: once a part is in the
+ * org's material master its category belongs to the PART, and `setLineCategory` already refuses
+ * to let a project override it (409 COMPONENT_CATEGORY_IN_INVENTORY). The read simply says what
+ * the write has enforced all along — without it a screen shows a category it will not let you
+ * change, and refuses with a message naming a different one.
  */
 export const COMPONENT_CATEGORY_SOURCES = [
+  'inventory',
   'manual',
   'default',
   'mapped',
@@ -2479,8 +2435,39 @@ export const STOCK_SOURCE_KINDS = [
   // An NCR's disposition, posted on close. The NCR is the document that authorised the move.
   'ncr',
   'manual',
+  // A vendor's consignment: stock leaving on dispatch, and coming back if it is returned. The
+  // shipment is the document, so one consignment's postings can be found and undone exactly.
+  'shipment',
 ] as const;
 export type StockSourceKind = (typeof STOCK_SOURCE_KINDS)[number];
+
+/**
+ * Where a stock reservation stands. A reservation is a SOFT hold: a quantity of an item set aside
+ * for one project, not particular reels or bins.
+ *
+ *   active    holding stock now; counts against what every other project can use
+ *   released  given back, by hand or because the project no longer needs it
+ *   consumed  used up by the project: shipped to it
+ *
+ * A row leaves `active` and never returns: reserving the same item for the same project again
+ * starts a new row, so a reservation's history is one unbroken story.
+ */
+export const STOCK_RESERVATION_STATUSES = ['active', 'released', 'consumed'] as const;
+export type StockReservationStatus = (typeof STOCK_RESERVATION_STATUSES)[number];
+
+/**
+ * What one change to a reservation did, as its history row records it. `auto_released` is a
+ * release the system made rather than a person, kept apart so the history says who decided.
+ */
+export const STOCK_RESERVATION_ACTIONS = [
+  'reserved',
+  'increased',
+  'decreased',
+  'released',
+  'auto_released',
+  'consumed',
+] as const;
+export type StockReservationAction = (typeof STOCK_RESERVATION_ACTIONS)[number];
 
 /**
  * What a bin is FOR, as a put-away routing hint and nothing more.
@@ -2519,3 +2506,15 @@ export const ORG_TERMS_TITLE_MAX_LENGTH = 200;
  * terms — beyond that it is an attachment, not a clause list.
  */
 export const ORG_TERMS_CONTENT_MAX_LENGTH = 20_000;
+
+// --- Notifications (docs/42) ------------
+
+// What became of one queued notification email. `sent` means SES ACCEPTED it, not that it
+// reached the inbox — delivery/bounce would need SES events, which we don't consume yet.
+export const EMAIL_DELIVERY_STATUSES = ['queued', 'sent', 'failed'] as const;
+export type EmailDeliveryStatus = (typeof EMAIL_DELIVERY_STATUSES)[number];
+
+// How a notification should look in the inbox — the client picks the icon and colour from it.
+// Set per event type by its rule; `info` when the rule says nothing.
+export const NOTIFICATION_TYPES = ['success', 'warning', 'info'] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

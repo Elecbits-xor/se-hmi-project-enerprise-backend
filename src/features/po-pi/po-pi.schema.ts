@@ -49,6 +49,18 @@ export const issuePoSchema = z
      * fallback would put wording nobody chose on a signed document.
      */
     buyerTermsId: z.string().uuid(),
+    /**
+     * When the buyer needs the goods. Optional — a PO is a valid commitment without one, and
+     * demanding a date before the buyer has one would have them invent it.
+     *
+     * A calendar DATE, not a timestamp: a delivery is agreed on a day, and a timestamp would
+     * carry a time nobody stated and a zone that can move the day across a border.
+     *
+     * Per agreement rather than per line. An order is delivered on a date; its lines do not
+     * each arrive separately, and a PO repeating one date two hundred times is two hundred
+     * chances for one of them to disagree.
+     */
+    requiredDeliveryDate: z.string().date().optional(),
   })
   .strict()
   .openapi('IssuePo');
@@ -77,6 +89,17 @@ export const issuePiSchema = z
     // it lands in; `billingProfileId` and `shipFromAddressId` keep their names because the
     // frontend already sends them.
     sellerTermsId: z.string().uuid(),
+    /**
+     * When the vendor commits to delivering, typed before the PI is generated.
+     *
+     * TYPED, never derived. Computing it from `bom_quote_offers.lead_time_days` would print a
+     * commitment nobody looked at on a document the vendor signs — and could not be done
+     * uniformly anyway, since only component sourcing records a lead time at all.
+     *
+     * A separate field from the buyer's `requiredDeliveryDate`, not an echo of it: a PI that
+     * repeated the buyer's own date back would read as an acceptance of it without being one.
+     */
+    committedDeliveryDate: z.string().date().optional(),
   })
   .strict()
   .openapi('IssuePi');
@@ -146,7 +169,7 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
  *
  * `uom`, `packaging` and `taxCode` are the line's own, frozen when it was priced. `description` is
  * the line's own words — on a component, what the customer wrote on the BOM, else the part's
- * catalogue description; on box build, the category's note.
+ * catalogue description; on box build, the sub-line's own.
  * `leadTimeDays` is the seller's stated lead time, which only a component offer records; every
  * other kind quotes none, so it is null there. `make`, `msl`,
  * `lifecycleStatus`, `rohsStatus` and `reachStatus` describe a PART, so only component sourcing
@@ -155,13 +178,12 @@ export type PoPiListQuery = z.infer<typeof poPiListQuerySchema>;
  *   - `msl`, the moisture level's display name (`MSL 3`) — the seller's claim on the offer, else
  *     the catalogue's classification, because offers priced before the field existed state none;
  *   - the three statuses, the catalogue's, so null for a line that never resolved to a part.
- * A box build row is a whole cost category, so it has no single UOM, packaging or tax code.
+ * Every row carries its own unit, packaging and tax code, box build included: its rows are the
+ * sub-lines of a cost group, not the group itself, and a sub-line is priced per unit like any
+ * other. `costGroup` is what says which group it was quoted under.
  */
 export const poPiCostLineSchema = z
   .object({
-    // Kept for the rows already rendered by kind: 'component' on a sourcing line, the UOM symbol
-    // on assembly and fabrication, the category on box build. `uom` is the unit itself.
-    unitType: z.string(),
     label: z.string(),
     quantity: z.number(),
     unitCost: z.number(), // major units, quoted
@@ -177,6 +199,56 @@ export const poPiCostLineSchema = z
     lifecycleStatus: z.string().nullable(),
     rohsStatus: z.string().nullable(),
     reachStatus: z.string().nullable(),
+    /*
+     * The BUYER's own code for this part, and the part it names. Only component sourcing fills
+     * them, and only where the buyer already recognises the part — null for everything else.
+     *
+     * Two fields rather than one, because they answer to different readers.
+     *
+     * `materialCode` is for the PAPER. It is frozen here with the rest of the line, so the
+     * document keeps saying what it said when it was signed — and the middle of a code moves:
+     * re-filing a part rewrites `RO-Oth-0000008` to `RO-Cap-0000008`. A PO that silently restated
+     * itself afterwards would be a worse document, not a better one.
+     *
+     * `materialId` is for the MACHINE, and exists because of that same re-filing. Anything
+     * resolving this line back to a part — receiving matching a label, stock finding what
+     * arrived — must not match on the printed string, which is cosmetic at its family segment.
+     * The id never moves. (Nor does the NUMBER, which is why there is one counter per org across
+     * every family; the id is simply the direct answer.)
+     */
+    materialCode: z.string().nullable(),
+    materialId: z.string().uuid().nullable(),
+    /*
+     * What the BUYER required of this part, carried from the BOM line.
+     *
+     * The other compliance fields on this line — `msl`, `rohsStatus`, `reachStatus` — are the
+     * seller's claim or the catalogue's classification: what the part IS. These three are what
+     * the customer ASKED for before anyone quoted: what it must be. A document that printed
+     * them in one column could not tell a demand from an answer.
+     *
+     * Component sourcing only. The other three services have no BOM line to state them on, so
+     * they are null and false there by construction, not by omission.
+     */
+    dateCodeMaxAgeMonths: z.number().int().nullable(),
+    minShelfLifeRemainingPct: z.number().int().nullable(),
+    cocRequired: z.boolean(),
+    /**
+     * The cost group this row sits under, as the RAW `line_kind` (`pcb_assembly`). Box build
+     * only; null on the other three, which print a flat list.
+     *
+     * Box build is one level deeper than the other three: an offer holds group rows
+     * (`boxbuild_quote_lines`, one per `line_kind`) and each holds its own cost breakdown. The
+     * rows published are the sub-lines, so this is what lets a reader group them back under the
+     * heading they were quoted beneath.
+     *
+     * Not called `category` because that word is taken twice over: box build's own schema uses
+     * it for this concept, and component sourcing uses it for a LINE's part class (`Connector`).
+     * A field that meant the cost group here and the part class there could not grow either.
+     *
+     * The raw enum rather than a display string, so a reader can group, filter and translate
+     * without matching on English. The renderers title-case it.
+     */
+    costGroup: z.string().nullable(),
   })
   .openapi('PoPiCostLine');
 export type PoPiCostLine = z.infer<typeof poPiCostLineSchema>;
@@ -230,6 +302,13 @@ export const poPiAgreementSchema = z
     piRejectionNote: z.string().nullable(),
     poDocumentKey: z.string().nullable(),
     piDocumentKey: z.string().nullable(),
+    /*
+     * When the goods are wanted, and when they are promised. Two claims by two parties: the
+     * buyer states the first before the PO is generated, the vendor the second before the PI.
+     * `YYYY-MM-DD` — a delivery is agreed on a calendar day, so neither carries a time.
+     */
+    requiredDeliveryDate: z.string().nullable(),
+    committedDeliveryDate: z.string().nullable(),
     // Party snapshots frozen at PO/PI issue (null until that step). `billingSnapshot`/
     // `shippingSnapshot` are the frozen buyer billing profile + shipping address.
     billingSnapshot: z.unknown().nullable(),
@@ -276,6 +355,9 @@ export const poPiGeneratedDocumentSchema = z
   .object({
     documentId: z.string().uuid(),
     downloadUrl: z.string().url(),
+    // The same file signed to open in the page rather than download, for showing the stored PO
+    // or PI in a viewer. Expires as quickly as `downloadUrl`.
+    previewUrl: z.string().url(),
     filename: z.string(),
     regenerated: z.boolean(),
   })
@@ -288,7 +370,29 @@ export const poPiDocumentKindSchema = z.enum(['po', 'pi']);
 /** Every agreement on one project, each carrying its own vendor's live quote. Empty when none has
  *  been raised — a project with no agreements is an ordinary state, not a missing resource. */
 export const poPiAgreementListSchema = z
-  .object({ agreements: z.array(poPiAgreementSchema) })
+  .object({
+    agreements: z.array(poPiAgreementSchema),
+    /*
+     * Which kind of project these agreements belong to. One value for the whole list, because
+     * a project has one kind and the list is per project.
+     *
+     * Here rather than on each line of each agreement, where the readers used to infer it from
+     * a `unitType` field that otherwise carried the unit. It decides whether a row is a bought
+     * PART or work performed — two words on the paper and on screen — and no property of a row
+     * can answer that: an `other` BOM line has no make, no MSL and no part code, exactly like a
+     * service line. The resolver already reads the kind to pick a quote source, so it costs
+     * nothing to say.
+     */
+    projectType: z.enum(PROJECT_TYPES),
+    /*
+     * Which kind of BOM, on a sourcing project. Null on the other three, which have none.
+     *
+     * Needed beside `projectType` because that alone cannot name what is listed: all three BOM
+     * kinds are `component_sourcing`, but only an electrical BOM holds components — a mechanical
+     * BOM holds parts and an `other` BOM holds items somebody typed.
+     */
+    bomType: z.enum(BOM_TYPES).nullable(),
+  })
   .openapi('PoPiAgreementList');
 export type PoPiAgreementList = z.infer<typeof poPiAgreementListSchema>;
 

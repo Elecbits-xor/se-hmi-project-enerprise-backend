@@ -31,8 +31,8 @@ import {
  * derive from the portal, not from which file mounted the router. See note 59 §3.1.
  *
  * **Writes are owner-only, reads are any member.** `requireOwner` rather than `checkPermission`:
- * these would need a new permission key, and `db:seed-permissions` cannot currently run (a
- * pre-existing `perm_customer_inward_verify` gap), so a key-gated route would 403 for everyone.
+ * these would need a new permission key, and there is currently no way to load a new key into
+ * the database, so a key-gated route would 403 for everyone.
  * Terms are a company commitment, which is what an owner is for. Swapping to a permission key
  * later is a one-line change per route.
  *

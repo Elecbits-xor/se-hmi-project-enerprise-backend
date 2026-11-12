@@ -84,7 +84,7 @@ const isStoredAddress = (value: unknown): value is StoredAddress =>
  * The project's name lives in whichever detail table matches its kind, and box build calls the
  * column `project_name`. Exactly one arm is non-null for a given id.
  */
-const projectNameOf = (projectId: AnyColumn) =>
+export const projectNameOf = (projectId: AnyColumn) =>
   sql<string | null>`(select coalesce(
       (select ${sourcingProjects.name} from ${sourcingProjects} where ${sourcingProjects.id} = ${projectId}),
       (select ${assemblyProjects.name} from ${assemblyProjects} where ${assemblyProjects.id} = ${projectId}),

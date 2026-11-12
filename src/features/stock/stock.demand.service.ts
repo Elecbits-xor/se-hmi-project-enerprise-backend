@@ -3,15 +3,13 @@ import type { RfqService } from '../rfq/rfq.service.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import type { BomFileReader } from './stock.demand.bom-reader.js';
 import {
-  boardNameKey,
   bomFileRequirementsFrom,
   boxBuildBomRefsFrom,
-  fabRequirementFrom,
   toDemandLine,
   toDemandOverview,
   toProjectDemand,
   withMpnMatches,
-  withNameMatches,
+  withReservations,
   withStock,
   type UnmatchedRequirement,
 } from './stock.demand.dto.js';
@@ -29,10 +27,11 @@ import type {
   UnreadBomFile,
 } from './stock.demand.schema.js';
 import type { StockRepository } from './stock.repository.js';
+import type { StockReservationRepository } from './stock.reservation.repository.js';
 
 /**
  * Stock demand: what a project needs, held against what is on the shelf. A vendor reads the
- * projects shared with it against its own stock; an owner reads its own projects against its own.
+ * projects shared with it against its own stock.
  *
  * Two repositories, on purpose: the demand side reads projects and their requirements, and the
  * stock side is read only through the stock repository, which stays the one place stock tables
@@ -42,20 +41,27 @@ import type { StockRepository } from './stock.repository.js';
 export const createStockDemandService = (deps: {
   demandRepo: StockDemandRepository;
   stockRepo: Pick<StockRepository, 'sumShippableByMaterial'>;
+  reservationRepo: Pick<
+    StockReservationRepository,
+    | 'sumActiveByMaterial'
+    | 'listActiveForProjects'
+    | 'isLocked'
+    | 'sumConsumedForProjects'
+  >;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
   readBomFile: BomFileReader;
 }) => {
-  const { demandRepo, stockRepo, rfq, readBomFile } = deps;
+  const { demandRepo, stockRepo, reservationRepo, rfq, readBomFile } = deps;
 
   /**
    * A box build's BOM files as rows, read from storage: its BOMs are attachments, not parsed
    * uploads. A file the project names but its owner does not own is skipped (the ids come out of
    * a jsonb payload), and a file that cannot be read is reported rather than failing the check.
    */
-  const readBoxBuildBoms = async (scope: DemandScope, projects: BoxBuildBomSetsRow[]) => {
+  const readBoxBuildBoms = async (projects: BoxBuildBomSetsRow[]) => {
     const refsByProject = projects.map((project) => ({
       project,
-      refs: boxBuildBomRefsFrom(project.bomSets, scope.kind === 'owned'),
+      refs: boxBuildBomRefsFrom(project.bomSets),
     }));
     const documents = await demandRepo.findDocuments([
       ...new Set(refsByProject.flatMap(({ refs }) => refs.map((ref) => ref.documentId))),
@@ -121,70 +127,106 @@ export const createStockDemandService = (deps: {
    * Every requirement line of the given projects, from whichever source each type has.
    *
    * Sourcing lines are table rows, matched to the stock org's items in the same query. Assembly
-   * and box build lines come out of BOM files, and a fab order is its one board, so those are
-   * built here and matched in one further query per kind: by MPN for parts, by name for boards.
-   * Then they are one list: nothing after this point cares where a line came from.
+   * and box build lines come out of BOM files, so those are built here and matched by MPN in one
+   * further query. Then they are one list: nothing after this point cares where a line came from.
    */
   const requirementLines = async (
     scope: DemandScope,
     projectIds: string[],
   ): Promise<{ lines: DemandLineRow[]; unreadFiles: UnreadBomFile[] }> => {
     const stockOrgId = stockOrgOf(scope);
-    const [sourcing, assemblyBoms, fabBoards, boxBuilds] = await Promise.all([
+    const [sourcing, assemblyBoms, boxBuilds] = await Promise.all([
       demandRepo.listSourcingLines(projectIds, scope),
       demandRepo.listAssemblyBoms(projectIds, scope),
-      demandRepo.listFabBoards(projectIds, scope),
       demandRepo.listBoxBuildBomSets(projectIds, scope),
     ]);
-    const boxBuild = await readBoxBuildBoms(scope, boxBuilds);
+    const boxBuild = await readBoxBuildBoms(boxBuilds);
 
     const partLines = [
       ...assemblyBoms.flatMap((bom) => bomFileRequirementsFrom(bom)),
       ...boxBuild.lines,
     ];
-    const boardLines = fabBoards.map(fabRequirementFrom);
-    const [mpnMatches, pcbMatches] = await Promise.all([
-      demandRepo.matchComponentsByMpn(stockOrgId, [
-        ...new Set(partLines.map((line) => normalizeMpn(line.mpn))),
-      ]),
-      demandRepo.matchPcbsByName(stockOrgId, [
-        ...new Set(boardLines.map((line) => boardNameKey(line.mpn))),
-      ]),
+    const mpnMatches = await demandRepo.matchComponentsByMpn(stockOrgId, [
+      ...new Set(partLines.map((line) => normalizeMpn(line.mpn))),
     ]);
 
     return {
-      lines: [
-        ...sourcing,
-        ...withMpnMatches(partLines, mpnMatches),
-        ...withNameMatches(boardLines, pcbMatches),
-      ],
+      lines: [...sourcing, ...withMpnMatches(partLines, mpnMatches)],
       unreadFiles: boxBuild.unreadFiles,
     };
   };
 
-  /** The stock of every item the lines matched, read in one query. */
-  const attachStock = async (stockOrgId: string, lines: DemandLineRow[]) => {
+  /**
+   * The stock of every item the lines matched, and who holds it: three queries whatever the
+   * number of lines — the usable stock, the total each item has reserved, and the given
+   * projects' own reservations.
+   */
+  const attachStock = async (
+    stockOrgId: string,
+    projectIds: string[],
+    lines: DemandLineRow[],
+  ) => {
     const materialIds = [
       ...new Set(lines.flatMap((line) => (line.materialId ? [line.materialId] : []))),
     ];
-    return withStock(
-      lines,
-      await stockRepo.sumShippableByMaterial(stockOrgId, materialIds),
-    );
+    const [stock, held, live, used] = await Promise.all([
+      stockRepo.sumShippableByMaterial(stockOrgId, materialIds),
+      reservationRepo.sumActiveByMaterial(stockOrgId, materialIds),
+      reservationRepo.listActiveForProjects(stockOrgId, projectIds),
+      reservationRepo.sumConsumedForProjects(stockOrgId, projectIds),
+    ]);
+    return withReservations(withStock(lines, stock), held, live, used);
+  };
+
+  /**
+   * The project, if the vendor may read it: it must have been shared it. A project that was not
+   * shared answers "not found", so it cannot be told apart from one that does not exist.
+   */
+  const readableProject = async (scope: DemandScope, projectId: string) => {
+    await rfq.resolveInvitedVendor(projectId, scope.vendorOrgId);
+    const project = await demandRepo.findProject(projectId, scope);
+    if (!project)
+      throw createError(404, 'Project not found', { code: 'PROJECT_NOT_FOUND' });
+    return project;
   };
 
   /** A readable project and its lines against stock: the base of both reads below. */
   const loadProjectDemand = async (ctx: { scope: DemandScope; projectId: string }) => {
     const { scope, projectId } = ctx;
-    if (scope.kind === 'shared')
-      await rfq.resolveInvitedVendor(projectId, scope.vendorOrgId);
-    const project = await demandRepo.findProject(projectId, scope);
-    if (!project)
-      throw createError(404, 'Project not found', { code: 'PROJECT_NOT_FOUND' });
-
+    const project = await readableProject(scope, projectId);
     const { lines, unreadFiles } = await requirementLines(scope, [projectId]);
-    const withQuantities = await attachStock(stockOrgOf(scope), lines);
-    return { project, lines: withQuantities.map(toDemandLine), unreadFiles };
+    const [withQuantities, reservationsLocked] = await Promise.all([
+      attachStock(stockOrgOf(scope), [projectId], lines),
+      reservationRepo.isLocked(stockOrgOf(scope), projectId),
+    ]);
+    return {
+      project,
+      lines: withQuantities.map(toDemandLine),
+      unreadFiles,
+      reservationsLocked,
+    };
+  };
+
+  /**
+   * How much of each of the stock org's items a project needs in all — every line that matched
+   * the item, summed. What a reservation is capped at: nobody holds more for a project than it
+   * asks for. Gated exactly like the read, so a project the caller cannot see needs nothing.
+   */
+  const getProjectNeeds = async (ctx: {
+    scope: DemandScope;
+    projectId: string;
+  }): Promise<Map<string, number>> => {
+    await readableProject(ctx.scope, ctx.projectId);
+    const { lines } = await requirementLines(ctx.scope, [ctx.projectId]);
+    const needs = new Map<string, number>();
+    for (const line of lines) {
+      if (!line.materialId) continue;
+      needs.set(
+        line.materialId,
+        (needs.get(line.materialId) ?? 0) + line.perUnitQty * line.buildQuantity,
+      );
+    }
+    return needs;
   };
 
   /** One project, line by line. */
@@ -192,8 +234,9 @@ export const createStockDemandService = (deps: {
     scope: DemandScope;
     projectId: string;
   }): Promise<ProjectDemand> => {
-    const { project, lines, unreadFiles } = await loadProjectDemand(ctx);
-    return toProjectDemand(project, lines, unreadFiles);
+    const { project, lines, unreadFiles, reservationsLocked } =
+      await loadProjectDemand(ctx);
+    return toProjectDemand(project, lines, unreadFiles, reservationsLocked);
   };
 
   /**
@@ -230,18 +273,16 @@ export const createStockDemandService = (deps: {
       ctx.vendorOrgId,
       ctx.query.status,
     );
-    const { lines } = await requirementLines(
-      scope,
-      projects.map((project) => project.projectId),
-    );
+    const projectIds = projects.map((project) => project.projectId);
+    const { lines } = await requirementLines(scope, projectIds);
     return toDemandOverview(
       projects,
-      await attachStock(ctx.vendorOrgId, lines),
+      await attachStock(ctx.vendorOrgId, projectIds, lines),
       ctx.query,
     );
   };
 
-  return { getProjectDemand, getToBuy, getOverview };
+  return { getProjectDemand, getToBuy, getOverview, getProjectNeeds };
 };
 
 export type StockDemandService = ReturnType<typeof createStockDemandService>;

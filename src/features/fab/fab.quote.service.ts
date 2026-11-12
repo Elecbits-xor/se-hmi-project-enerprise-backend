@@ -378,10 +378,13 @@ export const createFabQuoteService = (deps: {
         quotedByOrgId: link.copyOrgId,
         quotedByMembershipId: null, // nobody authored it; it was carried over
         /*
-         * Always 'offline_vendor', never the upstream provider: `source` is published to the
-         * customer by `toCustomerFabForwardedQuote`, and a mirror that said 'jlcpcb' would tell
-         * them who elecbits actually bought from — the one thing the copy exists to prevent.
-         * Nothing is lost, because `sourceQuoteOfferId` below still points at the real offer.
+         * Always 'offline_vendor', never the upstream provider — the belt, now that the braces
+         * exist: `toCustomerFabForwardedQuote` no longer publishes `source` at all, so a stored
+         * 'jlcpcb' can no longer reach the customer even if this line is ever missed. It stays
+         * because the value is also what the VENDOR grid reads, and a mirror is not a provider
+         * quote on the origin project however it was priced on the copy.
+         *
+         * Nothing is lost: `sourceQuoteOfferId` below still points at the real offer, and
          * `isApiPrice` is read off the UPSTREAM offer, so auto-forwarding is unaffected.
          */
         source: 'offline_vendor',
@@ -920,7 +923,8 @@ export const createFabQuoteService = (deps: {
    * a forwarded offer); null un-selects. Sets `fab_quotes.accepted_org_selection_id`.
    */
   const setAcceptedQuote = async (
-    customerOrgId: string,
+    // `membershipId` is unused here; it is the acting customer the accept notification names.
+    { orgId: customerOrgId }: { orgId: string; membershipId: string },
     projectId: string,
     input: SetFabAcceptedQuoteInput,
   ): Promise<AcceptedFabQuoteResult> => {

@@ -196,6 +196,8 @@ export const stockPositionSchema = z
     lotId: z.string().uuid().nullable(),
     lotCode: z.string().nullable(),
     expiresAt: z.string().nullable(),
+    /** The lot is past its expiry: on the shelf, but not usable. Same rule as usable stock. */
+    isExpired: z.boolean(),
     qualityState: z.enum(QUALITY_STATES),
     /**
      * WHO OWNS THIS STOCK. `free_issue` is the customer's material held for their project: it

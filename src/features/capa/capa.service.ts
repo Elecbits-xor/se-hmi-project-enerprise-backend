@@ -1,8 +1,20 @@
 import createError from 'http-errors';
+import type { Logger } from 'pino';
 import type { NewCapaRow } from '../../db/schema/capa.js';
+import type { FiledReportDownload } from '../../shared/pdf/report.schema.js';
+import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { GENERATED_DOCUMENT_KIND_CODES } from '../document-kind/document-kind.code.js';
+import { ensureFiledPdf } from '../documents/documents.generated.js';
+import type { DbClient } from '../../db/client.js';
 import type { NcrRepository } from '../ncr/ncr.repository.js';
 import { toCapaDto, toEligibleNcrDto } from './capa.dto.js';
 import type { CapaRepository } from './capa.repository.js';
+import {
+  buildCapaReport,
+  CAPA_REPORT_TEMPLATE_VERSION,
+  capaReportFilename,
+} from './capa.report.js';
+import { renderCapaReportHtml } from './capa.report.html.js';
 import type {
   CapaListResponse,
   CapaResponse,
@@ -25,9 +37,17 @@ import type {
 export const createCapaService = ({
   repo,
   ncrRepo,
+  db,
+  documentKinds,
+  log,
 }: {
   repo: CapaRepository;
   ncrRepo: NcrRepository;
+  // Where the generated report is filed, beside the org's other documents: the client its rows
+  // are written through, and the kind they are filed under.
+  db: DbClient;
+  documentKinds: DocumentKindRepository;
+  log?: Logger;
 }) => {
   /**
    * Open a CAPA against an NCR.
@@ -35,9 +55,11 @@ export const createCapaService = ({
    * The NCR is re-read in the caller's org rather than trusted from the body, so a UUID lifted
    * from another tenant resolves to a 404 instead of a cross-org link.
    */
+  // `_membershipId` names who acted; only the notification wrapper reads it (by position).
   const createCapa = async (
     orgId: string,
     input: CreateCapaInput,
+    _membershipId?: string,
   ): Promise<CapaResponse> => {
     const ncr = await ncrRepo.findNcrById(orgId, input.ncrId);
     if (!ncr) {
@@ -127,6 +149,7 @@ export const createCapaService = ({
     orgId: string,
     id: string,
     userName: string,
+    _membershipId?: string,
   ): Promise<CapaResponse> => {
     const existing = await repo.findCapaById(orgId, id);
     if (!existing) {
@@ -148,10 +171,49 @@ export const createCapaService = ({
     return toCapaDto({ ...updated!, ncrNumber: existing.ncrNumber });
   };
 
+  /**
+   * The CAPA as a PDF, rendered on the server and kept in S3 — the PO/PI rule: rendered again only
+   * when what the report says changes, and frozen once the CAPA is closed, because a closed CAPA's
+   * report is the record. Built from the same read as the detail endpoint.
+   *
+   * Filed in `documents` like the PO and PI. A CAPA has no project of its own, so it goes in the
+   * file room of its NCR's project, when that project is the org's own.
+   */
+  const getCapaReport = async (
+    orgId: string,
+    id: string,
+    membershipId: string,
+  ): Promise<FiledReportDownload> => {
+    const capa = await getCapa(orgId, id);
+    const orgName = (await repo.findOrgName(orgId)) ?? '';
+    const report = buildCapaReport(capa, orgName);
+    const ncr = capa.ncrId ? await ncrRepo.findNcrById(orgId, capa.ncrId) : null;
+    return ensureFiledPdf(
+      { db, documentKinds },
+      {
+        owner: { orgId, portalType: 'customer', membershipId },
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.capaReport,
+        share:
+          ncr?.projectId && ncr.projectOrgId === orgId
+            ? { projectId: ncr.projectId, note: 'Generated from the CAPA' }
+            : null,
+        key: `capa-reports/${orgId}/${id}.pdf`,
+        model: report,
+        templateVersion: CAPA_REPORT_TEMPLATE_VERSION,
+        frozen: capa.status === 'closed',
+        filename: capaReportFilename(capa),
+        renderHtml: () => renderCapaReportHtml(report, new Date()),
+        log,
+        logContext: { orgId, capaId: id, document: 'capa_report' },
+      },
+    );
+  };
+
   return {
     createCapa,
     listEligibleNcrs,
     getCapa,
+    getCapaReport,
     listCapas,
     updateCapa,
     closeCapa,

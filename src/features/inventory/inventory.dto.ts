@@ -122,6 +122,9 @@ export const toInventoryItemSummary = (
 ): InventoryItemSummary => ({
   ...baseFields(row),
   totalStock: row.totalStock,
+  usableQty: row.usableStock,
+  reservedQty: row.reservedStock,
+  freeQty: Math.max(0, row.usableStock - row.reservedStock),
   packagingCount: row.packagingCount,
   stockLocations: row.stockLocations,
 });

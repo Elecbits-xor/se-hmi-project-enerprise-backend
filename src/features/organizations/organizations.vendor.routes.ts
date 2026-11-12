@@ -21,6 +21,6 @@ enableCustomerFaceRoutes.post(
   '/enable-customer-face',
   authenticate,
   loadMembership,
-  checkPermission(PERMISSIONS.ORGANIZATION.ENABLE_FACE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ORGANIZATION.ENABLE_FACE),
   organizationsController.enableCustomerFace,
 );

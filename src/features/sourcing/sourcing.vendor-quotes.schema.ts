@@ -3,6 +3,7 @@ import {
   ENRICHMENT_STATUSES,
   OFFER_REASONS,
 } from '../../shared/constants/constants.js';
+import { taxCodeField } from '../../shared/helpers/tax-code.js';
 import { z } from '../../shared/zod.js';
 import { quoteComponentSchema } from './sourcing.schema.js';
 // Shared rather than redeclared: a unit is a unit whichever service froze it.
@@ -127,7 +128,7 @@ export const sourcingQuoteEntrySchema = z
     mslCode: z.string().trim().min(1).max(60).nullable().optional(),
     /** HSN / SAC for this line. Optional: it defaults from the part's classified code. Worth
      *  stating while the classifier returns `default_error` for most parts. */
-    taxCode: z.string().trim().min(1).max(16).nullable().optional(),
+    taxCode: taxCodeField.nullable().optional(),
     /** What is actually being supplied — for a vendor quoting an ALTERNATE part. */
     description: z.string().trim().max(500).optional(),
   })

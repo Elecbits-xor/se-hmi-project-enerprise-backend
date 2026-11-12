@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { z } from '../../shared/zod.js';
+import { filedReportDownloadSchema } from '../../shared/pdf/report.schema.js';
 import { registerNcrReturnNoteDocs } from './ncr.return-note.docs.js';
 import {
   approveDispositionSchema,
@@ -83,7 +84,8 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
     summary: 'Raise an NCR against a failed IQC inspection',
     description:
       'Requires `iqcTaskId`. Part, vendor and material kind are read off the inspection, not the ' +
-      'request body. 422 `IQC_TASK_NOT_FAILED` if nothing failed on it, 409 `NCR_ALREADY_EXISTS` ' +
+      "request body; so are `affectedQty` (its failed count) and `project` (its receipt's, or the " +
+      "receipt's order's), which are fixed from then on. 422 `IQC_TASK_NOT_FAILED` if nothing failed on it, 409 `NCR_ALREADY_EXISTS` " +
       'if a report is already running against it.',
     security: [{ bearerAuth: [] }],
     request: {
@@ -124,6 +126,27 @@ export function registerNcrDocs(registry: OpenAPIRegistry): void {
       200: {
         description: 'NCR details',
         content: { 'application/json': { schema: ncrResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/ncrs/{id}/report',
+    tags: ['Quality - Non-Conformance Reports (NCR)'],
+    summary: 'Download the NCR as a PDF',
+    description:
+      'Renders the NCR report on the server (the same content as the detail endpoint) and ' +
+      'returns a short-lived download link. The PDF is stored and only rendered again when what ' +
+      'it says changes; once the NCR is `closed` the stored report is frozen. `regenerated` says ' +
+      'whether this call rendered it. 503 `PDF_RENDERER_UNAVAILABLE` where PDF rendering is not ' +
+      'configured.',
+    security: [{ bearerAuth: [] }],
+    request: { params: itemParam },
+    responses: {
+      200: {
+        description: 'A link to the NCR report PDF',
+        content: { 'application/json': { schema: filedReportDownloadSchema } },
       },
     },
   });

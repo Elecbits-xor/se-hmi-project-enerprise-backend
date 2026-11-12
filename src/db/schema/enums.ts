@@ -6,6 +6,7 @@ import {
   CHAT_THREAD_KINDS,
   COMPONENT_PACKAGING_TYPES,
   CONTAINER_STATUSES,
+  EMAIL_DELIVERY_STATUSES,
   ENRICHMENT_STATUSES,
   FAB_QUOTE_SOURCES,
   GRN_STATUSES,
@@ -26,6 +27,7 @@ import {
   // INVOICE_TYPES, // PHASE 2
   LINE_TYPES,
   MATERIAL_KINDS,
+  NOTIFICATION_TYPES,
   NUMBER_SEQUENCE_KINDS,
   ORG_CODE_SEQUENCE_KINDS,
   OFFER_FLAGS,
@@ -58,7 +60,8 @@ import {
   SHIPMENT_ITEM_RESOLUTIONS,
   SHIPMENT_STATUSES,
   SHIPMENT_TRACKING_STATUSES,
-  SUBMISSION_KINDS,
+  SHIPMENT_TRANSPORT_MODES,
+  SHIPMENT_TYPES,
   STORAGE_LOCATION_STATUSES,
   SUBMISSION_STATUSES,
   UNITS_OF_MEASURE,
@@ -72,6 +75,8 @@ import {
   STORAGE_RULE_MODES,
   LOT_STATUSES,
   QUALITY_STATES,
+  STOCK_RESERVATION_ACTIONS,
+  STOCK_RESERVATION_STATUSES,
   ROHS_STATUSES,
   STOCK_SOURCE_KINDS,
   STOCK_TRANSACTION_KINDS,
@@ -202,6 +207,15 @@ export const deliveryChallanPurpose = pgEnum(
   'delivery_challan_purpose',
   DELIVERY_CHALLAN_PURPOSES,
 );
+// National or international (docs/46). A declaration the vendor confirms, not a comparison of
+// the two address snapshots' country codes — it decides which documents are legally required.
+export const shipmentType = pgEnum('shipment_type', SHIPMENT_TYPES);
+// How the goods travel, in the e-way bill portal's vocabulary, because that is where the value
+// is legally consumed.
+export const shipmentTransportMode = pgEnum(
+  'shipment_transport_mode',
+  SHIPMENT_TRANSPORT_MODES,
+);
 
 // What became of a rejected quantity (docs/28 D9). Closed on purpose: each value decides
 // whether money still has to move, so an unrecognised one would be a liability nobody tracks.
@@ -248,7 +262,7 @@ export const inwardDiscrepancyStatus = pgEnum(
 export const materialKind = pgEnum('material_kind', MATERIAL_KINDS);
 // What a quantity counts. Unprefixed for the same reason and more strongly: every table in the
 // material chain measures in these, so a second vocabulary would make quantities unaddable. An
-// enum, unlike the loose `order_items.unit` text beside it, because a billing label can be odd
+// enum, unlike the loose `invoice_items.unit` text beside it, because a billing label can be odd
 // while a receiving unit is arithmetic — see UNITS_OF_MEASURE.
 export const unitOfMeasure = pgEnum('unit_of_measure', UNITS_OF_MEASURE);
 
@@ -257,8 +271,7 @@ export const unitOfMeasure = pgEnum('unit_of_measure', UNITS_OF_MEASURE);
 // the point printed labels exist in the world, after which the row stops being editable.
 export const grnStatus = pgEnum('grn_status', GRN_STATUSES);
 
-// --- Submissions (consult / feedback) ---
-export const submissionKind = pgEnum('submission_kind', SUBMISSION_KINDS);
+// --- Submissions (feedback) ---
 export const submissionStatus = pgEnum('submission_status', SUBMISSION_STATUSES);
 
 // --- Facilities (plants, warehouses) ---
@@ -365,6 +378,16 @@ export const stockTransactionKind = pgEnum(
 // per cause, because a transaction has exactly one cause and a column cannot reference five
 // tables. `manual` is what makes an unsourced posting auditable rather than merely null.
 export const stockSourceKind = pgEnum('stock_source_kind', STOCK_SOURCE_KINDS);
+// Whether a soft reservation still holds stock. See STOCK_RESERVATION_STATUSES.
+export const stockReservationStatus = pgEnum(
+  'stock_reservation_status',
+  STOCK_RESERVATION_STATUSES,
+);
+// What a change to a reservation did, for its history rows.
+export const stockReservationAction = pgEnum(
+  'stock_reservation_action',
+  STOCK_RESERVATION_ACTIONS,
+);
 
 // --- Storage: what a bin is for ---
 // A PUT-AWAY ROUTING HINT and never an eligibility input. A `quality_hold` bin does not make
@@ -384,3 +407,14 @@ export const vendorReturnNoteType = pgEnum(
   'vendor_return_note_type',
   VENDOR_RETURN_NOTE_TYPES,
 );
+
+// --- Notifications ---
+// A queued email's outcome. Closed: the email Lambda branches on it (skips a row already
+// `sent`, so a redelivered job never mails twice).
+export const emailDeliveryStatus = pgEnum(
+  'email_delivery_status',
+  EMAIL_DELIVERY_STATUSES,
+);
+// A notification's display tone (success / warning / info). Closed: the client maps each value
+// to an icon and colour, so an unknown one would render as nothing.
+export const notificationType = pgEnum('notification_type', NOTIFICATION_TYPES);

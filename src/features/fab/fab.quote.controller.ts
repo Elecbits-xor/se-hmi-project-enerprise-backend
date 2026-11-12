@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { fabQuoteEvents } from '../notifications/emitters/fab.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
@@ -18,15 +20,18 @@ import type {
 /** Composition root: build the fab-quote service with a request-scoped repository + logger, and
  *  the RFQ service that gates vendor access + tracks submission status. */
 const service = (req: Request) =>
-  createFabQuoteService({
-    repo: createFabQuoteRepository(req.db),
-    log: req.log,
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    poPi: createPoPiRepository(req.db),
-    uoms: createUomRepository(req.db),
-    packagings: createPackagingRepository(req.db),
-    projects: createFabRepository(req.db),
-  });
+  withNotifications(
+    createFabQuoteService({
+      repo: createFabQuoteRepository(req.db),
+      log: req.log,
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      poPi: createPoPiRepository(req.db),
+      uoms: createUomRepository(req.db),
+      packagings: createPackagingRepository(req.db),
+      projects: createFabRepository(req.db),
+    }),
+    fabQuoteEvents,
+  );
 
 /**
  * HTTP layer for fab quotes. Vendor side today: mounted on the vendor tree at
@@ -158,6 +163,6 @@ export const fabQuotesController = {
     if (!isUuid(projectId)) throw createError(400, 'Invalid project id');
 
     const data: SetFabAcceptedQuoteInput = req.body;
-    res.json(await service(req).setAcceptedQuote(req.membership.orgId, projectId, data));
+    res.json(await service(req).setAcceptedQuote(req.membership, projectId, data));
   },
 };

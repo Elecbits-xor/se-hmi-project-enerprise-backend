@@ -584,6 +584,18 @@ export const mapCognitoError = (err: unknown): createError.HttpError | unknown =
     case 'UserNotConfirmedException':
       return createError(403, 'Email address is not confirmed');
     case 'NotAuthorizedException':
+      // Cognito's lockout after repeated failures is also a NotAuthorized; collapsing it into the
+      // generic 401 makes a correct password look wrong (and retrying only extends the lockout).
+      if ((err as { message?: string }).message === 'Password attempts exceeded') {
+        return createError(
+          429,
+          'Too many failed sign-in attempts — please wait a few minutes and try again',
+          {
+            code: 'PASSWORD_ATTEMPTS_EXCEEDED',
+          },
+        );
+      }
+      return createError(401, 'Incorrect email or password');
     case 'UserNotFoundException':
       return createError(401, 'Incorrect email or password');
     case 'TooManyRequestsException':

@@ -2,6 +2,7 @@ import {
   OpenAPIRegistry,
   OpenApiGeneratorV3,
 } from "@asteasolutions/zod-to-openapi";
+import { registerAskAiDocs } from "../features/ask-ai/index.js";
 import { registerAssemblyDocs } from "../features/assembly/assembly.docs.js";
 import { registerAuthDocs } from "../features/auth/auth.docs.js";
 import { registerBillingDocs } from "../features/billing/billing.docs.js";
@@ -31,7 +32,11 @@ import {
 } from "../features/facilities/index.js";
 import { registerGerberDocs } from "../features/gerber/gerber.docs.js";
 import { registerInventoryDocs } from "../features/inventory/index.js";
-import { registerStockDemandDocs, registerStockDocs } from "../features/stock/index.js";
+import {
+  registerStockDemandDocs,
+  registerStockDocs,
+  registerStockReservationDocs,
+} from "../features/stock/index.js";
 import { registerGrnDocs } from "../features/grn/index.js";
 import { registerInwardDocs } from "../features/inward/index.js";
 import { registerIqcDocs } from "../features/iqc/index.js";
@@ -41,6 +46,7 @@ import { registerInvitationsDocs } from "../features/invitations/invitations.doc
 import { registerMeDocs } from "../features/me/me.docs.js";
 import { registerMembersDocs } from "../features/members/index.js";
 import { registerMfaDocs } from "../features/mfa/index.js";
+import { registerNotificationsDocs } from "../features/notifications/index.js";
 import { registerFxDocs } from "../features/fx/fx.docs.js";
 import { registerMpnDocs } from "../features/mpn/mpn.docs.js";
 import { registerOrdersDocs } from "../features/orders/index.js";
@@ -53,6 +59,8 @@ import { registerProjectsDocs } from "../features/projects/projects.docs.js";
 import { registerPoPiDocs } from "../features/po-pi/index.js";
 import { registerRelationshipsDocs } from "../features/relationships/index.js";
 import { registerProjectCopyDocs } from "../features/project-copy/index.js";
+import { registerProjectReferenceDocs } from "../features/project-references/index.js";
+import { registerProjectScheduleDocs } from "../features/project-schedule/index.js";
 import { registerRfqDocs } from "../features/rfq/index.js";
 import { registerSubmissionsDocs } from "../features/submissions/index.js";
 import { registerCatalogueRequestDocs } from "../features/catalogue-requests/index.js";
@@ -63,6 +71,7 @@ import { registerPackagingDocs } from "../features/packaging/index.js";
 import { registerMaterialCategoriesDocs } from "../features/material-categories/index.js";
 import { registerUomDocs } from "../features/uom/index.js";
 import { registerUploadDocs } from "../features/uploads/upload.docs.js";
+import { registerUsersDocs } from "../features/users/index.js";
 import { registerVendorProfileDocs } from "../features/vendor-profile/index.js";
 import { apiErrorSchema } from "./helpers.js";
 
@@ -92,10 +101,12 @@ export const buildOpenApiDocument = () => {
   registerAuthDocs(registry);
   registerMeDocs(registry);
   registerMembersDocs(registry);
+  registerNotificationsDocs(registry);
   registerPermissionsDocs(registry);
   registerMfaDocs(registry);
   registerBillingDocs(registry);
   registerProjectsDocs(registry);
+  registerAskAiDocs(registry);
   registerSourcingDocs(registry);
   registerAssemblyDocs(registry);
   registerFabDocs(registry);
@@ -111,6 +122,7 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildProductionDocs(registry);
   registerInventoryDocs(registry);
   registerStockDemandDocs(registry);
+  registerStockReservationDocs(registry);
   registerStockDocs(registry);
   registerUomDocs(registry);
   registerPackagingDocs(registry);
@@ -140,10 +152,13 @@ export const buildOpenApiDocument = () => {
   registerPaymentDocs(registry);
   registerOrdersDocs(registry);
   registerOrganizationsDocs(registry);
+  registerUsersDocs(registry);
   registerSubmissionsDocs(registry);
   registerRelationshipsDocs(registry);
   registerRfqDocs(registry);
   registerProjectCopyDocs(registry);
+  registerProjectReferenceDocs(registry);
+  registerProjectScheduleDocs(registry);
   registerPoPiDocs(registry);
   registerChatDocs(registry);
   registerVendorProfileDocs(registry);

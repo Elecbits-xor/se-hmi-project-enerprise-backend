@@ -1,4 +1,5 @@
 import {
+  date,
   foreignKey,
   index,
   jsonb,
@@ -108,20 +109,8 @@ export const poPiAgreements = pgTable(
      */
     poDocumentId: uuid('po_document_id'),
     piDocumentId: uuid('pi_document_id'),
-
-    /**
-     * A hash of the exact document model the template rendered, so a stored PDF can be told
-     * apart from a stale one.
-     *
-     * Comparing `updated_at` was the alternative and it is fragile both ways: every unrelated
-     * bump regenerates, and any mutation site that forgets to bump serves a stale file for ever.
-     * A hash of the render INPUT cannot drift, because it is derived from the same thing the
-     * template consumes — no mutation site has to remember anything.
-     *
-     * Null until the document is first generated.
-     */
-    poDocumentHash: text('po_document_hash'),
-    piDocumentHash: text('pi_document_hash'),
+    // The fingerprint of what each was rendered from lives on its `documents` row
+    // (`content_hash`), as for every other generated PDF.
 
     // --- Party snapshots, frozen when the PO is raised (the buyer side) and the PI is issued
     //     (the seller side). A PO is a formal document, so the parties are captured at issue time
@@ -169,6 +158,37 @@ export const poPiAgreements = pgTable(
     // SELLER (vendor) — snapshotted at PI-issue from the vendor's billing profile. Null until then.
     sellerTaxId: text('seller_tax_id'),
     sellerTaxIdType: text('seller_tax_id_type'),
+
+    /*
+     * ── When the goods are wanted, and when they are promised ────────────────────────
+     *
+     * Two columns rather than one, because they are two different claims by two different
+     * parties. The buyer states what they need before the PO is generated; the vendor states
+     * what they commit to before the PI is. A single column would make the second overwrite
+     * the first, and a PI that echoed the buyer's own date back would read as an acceptance
+     * of it without being one.
+     *
+     * `date`, not `timestamp`: a delivery is agreed on a calendar day. A timestamp would carry
+     * a time nobody stated and a zone that would move the day across a border.
+     *
+     * PER AGREEMENT, never per line. An order is delivered on a date; its lines do not each
+     * arrive separately, and a PO carrying two hundred copies of one date is two hundred
+     * chances for one of them to disagree. Staggered delivery, if it ever becomes real, is a
+     * feature with its own shape rather than a column added speculatively.
+     */
+
+    /** What the BUYER asks for, stated before the PO is generated. */
+    requiredDeliveryDate: date('required_delivery_date', { mode: 'string' }),
+
+    /**
+     * What the VENDOR commits to, typed before the PI is generated.
+     *
+     * Typed, never calculated. Deriving it from `bom_quote_offers.lead_time_days` would print
+     * a commitment nobody looked at on a document they sign — and could not be done uniformly
+     * anyway: lead time exists only for component sourcing, so fab, assembly and box build
+     * would have nothing to compute from.
+     */
+    committedDeliveryDate: date('committed_delivery_date', { mode: 'string' }),
 
     // Actor + timestamp per transition — the audit trail of the handshake. Memberships set null on
     // delete so a departed member doesn't take the agreement's history with them.

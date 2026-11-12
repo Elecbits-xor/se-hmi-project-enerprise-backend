@@ -14,7 +14,7 @@ import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index
 import { materialCategoriesRoutes } from '../../features/material-categories/index.js';
 import { gerberRoutes } from '../../features/gerber/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
-import { ownedStockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
+import { stockRoutes } from '../../features/stock/index.js';
 import { grnRoutes } from '../../features/grn/index.js';
 import { inwardRoutes } from '../../features/inward/index.js';
 import { iqcRoutes } from '../../features/iqc/index.js';
@@ -27,10 +27,13 @@ import {
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import {
+  notificationInboxRoutes,
+  notificationSettingsRoutes,
+} from '../../features/notifications/index.js';
+import {
   memberAccessRoutes,
   permissionGroupsRoutes,
   permissionsRoutes,
-  roleNamesRoutes,
 } from '../../features/permissions/index.js';
 import {
   customerIncomingInviteRoutes,
@@ -45,6 +48,8 @@ import { ordersRoutes } from '../../features/orders/index.js';
 import { paymentRoutes } from '../../features/payments/index.js';
 import { pnpRoutes } from '../../features/pnp/index.js';
 import { customerPoPiRoutes } from '../../features/po-pi/index.js';
+import { projectReferenceRoutes } from '../../features/project-references/index.js';
+import { projectScheduleRoutes } from '../../features/project-schedule/index.js';
 import { projectsRoutes } from '../../features/projects/index.js';
 import { customerVendorRoutes } from '../../features/relationships/index.js';
 import { customerRfqRoutes } from '../../features/rfq/index.js';
@@ -97,18 +102,22 @@ const orgScoped = Router({ mergeParams: true });
 // both again here — two membership lookups per message. Matching the specific path first avoids
 // that, the same reason orgProfileRoutes is mounted ahead of billing further down.
 orgScoped.use('/projects/:projectId/chat', customerChatRoutes);
+// Ahead of `/projects` for the same reason as the chat router above — a prefix match would
+// otherwise run authenticate + loadMembership twice on every call.
+orgScoped.use('/projects/:projectId/references', projectReferenceRoutes);
+// The vendors' schedules on this project, read-only here (docs/47). Ahead of `/projects` too.
+orgScoped.use('/projects/:projectId/schedule', projectScheduleRoutes);
 orgScoped.use('/projects', projectsRoutes);
 /*
- * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
- * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
- * its own release instead of ours.
+ * `/sourcing` — the name since the feature began sourcing mechanical and other materials,
+ * not components alone.
  *
- * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
- * which live on the routes and therefore apply to both paths. Remove the old mount once the
- * frontend confirms it has switched (note 77).
+ * It was mounted a second time at `/component-sourcing` so the frontend could migrate on its
+ * own release rather than ours. That alias is gone: the frontend builds every sourcing URL
+ * from `/sourcing` and calls the old path nowhere, which is the condition the alias was
+ * kept for.
  */
 orgScoped.use('/sourcing', sourcingRoutes);
-orgScoped.use('/component-sourcing', sourcingRoutes);
 orgScoped.use('/assembly', assemblyRoutes);
 orgScoped.use('/fab', fabRoutes);
 orgScoped.use('/boxbuild', boxbuildRoutes);
@@ -124,12 +133,12 @@ orgScoped.use('/invitations', invitationOwnerRoutes);
 // loadMembership twice on its way through (see permissions.routes.ts).
 orgScoped.use('/members', memberAccessRoutes);
 orgScoped.use('/members', membersRoutes);
-// The catalogue and the caller's own keys. Any member, not owner-only — `/permissions/me` is
-// what the client's useCan reads on every page.
+// The permission catalogue and the caller's own keys. Any member, not owner-only —
+// `/permissions/me` is what the client's useMyPermissions reads.
 orgScoped.use('/permissions', permissionsRoutes);
-// Role names in use, for the invite dialog's suggestions. Its own path because a role label is
-// not a permission.
-orgScoped.use('/roles', roleNamesRoutes);
+// The caller's own notification inbox in this org (docs/42). Any member; rows are per membership.
+orgScoped.use('/notifications', notificationInboxRoutes);
+orgScoped.use('/notification-settings', notificationSettingsRoutes);
 // Role templates: this org's custom permission groups, built once and assigned by reference.
 orgScoped.use('/permission-groups', permissionGroupsRoutes);
 // A customer owner can enable the vendor face on their own org (POST /enable-vendor-face).
@@ -156,9 +165,6 @@ orgScoped.use('/documents', documentsRoutes);
 // company's stock is one fact whichever face is looking at it — so the same router mounts
 // on the vendor tree too, alongside billing profiles and addresses (docs/14 D6).
 orgScoped.use('/inventory', inventoryRoutes);
-// What the org's own projects need, held against its own stock. Before `/stock` so the demand
-// paths reach their own router; the vendor tree mounts the shared-project twin the same way.
-orgScoped.use('/stock/demand', ownedStockDemandRoutes);
 // What the org physically holds, and every movement that got it there. Mounted beside
 // /inventory and shared for the same reason: one company's stock is one fact whichever face is
 // looking at it, and nothing below reads portal_type.

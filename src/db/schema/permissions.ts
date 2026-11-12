@@ -13,7 +13,7 @@ import { portalType } from './enums.js';
 import { memberships, organizations } from './identity.js';
 
 /**
- * The permission model (docs/permissions/permission-approach-architecture.md): per-API
+ * The permission model (docs/permissions/permissions.md): per-API
  * permissions, managed groups that can nest, permission-to-permission dependencies, and
  * inline grants straight onto a membership.
  *

@@ -1,5 +1,7 @@
 import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
+import { bomRowIssues } from '../bom/bom.schema.js';
+import { mergeDuplicateMpns } from '../bom/bom.service.js';
 import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
 import type { ProjectCopyService } from '../project-copy/project-copy.service.js';
 import { toProject } from './sourcing.dto.js';
@@ -7,6 +9,7 @@ import type { QuoteRepository } from './sourcing.quote.repository.js';
 import type { SourcingRepository } from './sourcing.repository.js';
 import type {
   CreateProjectInput,
+  EditBomInput,
   SetSelectionsInput,
   UpdateProjectInput,
 } from './sourcing.schema.js';
@@ -151,7 +154,8 @@ export const createSourcingService = (deps: {
    * state to represent the half-way point.
    */
   const setSelections = async (
-    orgId: string,
+    // `membershipId` is unused here; it is the acting customer the accept notification names.
+    { orgId }: { orgId: string; membershipId: string },
     projectId: string,
     input: SetSelectionsInput,
   ): Promise<SelectionsResult> => {
@@ -214,21 +218,17 @@ export const createSourcingService = (deps: {
   };
 
   /**
-   * The two conditions every edit to an unsent project has to meet. Shared rather than restated
-   * per endpoint, because a guard that is written twice is a guard that will eventually differ.
+   * Rename a project or rewrite its description, before an ordinary vendor has its RFQ.
    *
+   * The platform vendor's projects only. Those are chiefly the copies it makes of what customers
+   * send it, which it reshapes before passing them on; a customer's own project is what the
+   * platform vendor is already quoting, so it stays as it was sent.
    */
-  const assertEditable = async (orgId: string, projectId: string): Promise<void> => {
-    /*
-     * ROLLOUT GATE — the platform vendor only, for now.
-     *
-     * These endpoints are written as general customer capabilities and there is nothing
-     * platform-specific below; they are gated because Elecbits is the first user of them
-     * (reshaping a project it copied from a customer before sending it on) and the behaviour
-     * wants proving on one tenant first.
-     *
-     * Deleting this block is the whole of opening them to every customer.
-     */
+  const updateProject = async (
+    orgId: string,
+    projectId: string,
+    input: UpdateProjectInput,
+  ): Promise<OwnProject> => {
     const elecbitsOrgId = await repo.findElecbitsOrgId();
     if (!elecbitsOrgId || elecbitsOrgId !== orgId) {
       throw createError(403, 'Editing a project is not enabled for this organization', {
@@ -236,61 +236,107 @@ export const createSourcingService = (deps: {
       });
     }
 
-    // A cross-org project id is a 404, not a 403 — the caller learns nothing about it.
-    if (!(await repo.findById(orgId, projectId))) {
-      throw createError(404, 'Project not found');
+    const outcome = await repo.updateDetails({ orgId, projectId, ...input });
+    if (outcome === 'not_found') throw createError(404, 'Project not found');
+    if (outcome === 'sent_to_vendor') {
+      throw createError(
+        409,
+        'This project has been sent to a vendor and can no longer be edited',
+        {
+          code: 'PROJECT_SENT_TO_VENDOR',
+        },
+      );
     }
 
-    /*
-     * Shared means frozen.
-     *
-     * A vendor quotes against a specific BOM at specific quantities, and `bom_quote_offers`
-     * freezes its pricing against the real order quantity — so a line that moves afterwards
-     * leaves a price describing a different order, and an accepted selection is worse still,
-     * because that is what a PO is raised against.
-     *
-     * The stamp, not the recipient list: every project has the platform vendor as a recipient
-     * from the moment it is created, and that is a default rather than a decision the customer
-     * has made. `projects.shared_at` is written by the share action alone and never cleared, so
-     * removing recipients cannot reopen the lock.
-     */
-    const sharedAt = await repo.findSharedAt(orgId, projectId);
-    if (sharedAt) {
-      throw createError(409, 'This project has been shared and can no longer be edited', {
-        code: 'PROJECT_SHARED',
-        details: { sharedAt: sharedAt.toISOString() },
-      });
-    }
+    // Read back, so the response is the same document `GET /projects/:id` returns.
+    return getOwnProject(orgId, projectId);
   };
 
   /**
-   * Reshape a project before it is sent out: rename it, restrike quantities, drop lines.
+   * The BOM edit: save the edited BOM of each file sent, rebuild the project's lines from all of
+   * its files, and set its board count — together, so a refusal saves nothing.
    *
-   * Everything in one call and one transaction — that is how the edit is actually made, and the
-   * gap between two halves of it is a gap the project could be shared in.
+   * The same gates as `updateProject`: the platform vendor's projects only, and not once an
+   * ordinary vendor has the RFQ. On top of those, not once a PO has been raised with anyone
+   * (a distributor included), and only once every line has finished sourcing.
    *
-   * That includes the BOMs. `bomFileIds` claims files already uploaded and turns their rows
-   * into line items; removal is the ordinary upload delete, which takes a file's line items
-   * with it because `documents -> bom_files -> bom_line_items` cascade. Between them these
-   * cover replacing a BOM, adding a second, and buying more than the original listed.
-   *
-   * ⚠️ A BOM must have its `updated_bom` written first — the frontend-normalised parse. Lines
-   * are read from there, not from the raw extraction, so attaching too early succeeds and
-   * attaches a file with no lines. New lines are enqueued for enrichment exactly as creation
-   * enqueues them, or the same file on the same project would be priced or not depending on
-   * which door it came through.
+   * Each file's rows are checked by the project's own kind and merged exactly as the per-file
+   * save (`PATCH /bom-files/:id`) does, so a BOM saved either way reads the same.
    */
-  const updateProject = async (
+  const editBom = async (
     orgId: string,
     projectId: string,
-    input: UpdateProjectInput,
-    membershipId: string | null,
-  ): Promise<Project> => {
-    await assertEditable(orgId, projectId);
-    await repo.applyUpdate({ ...input, orgId, projectId, membershipId });
-    // Read back rather than patch the row we already had: the response is then the same
-    // document `GET /projects/:id` returns, and cannot drift from it.
-    return getProject(orgId, projectId);
+    input: EditBomInput,
+  ): Promise<OwnProject> => {
+    const elecbitsOrgId = await repo.findElecbitsOrgId();
+    if (!elecbitsOrgId || elecbitsOrgId !== orgId) {
+      throw createError(403, 'Editing a project is not enabled for this organization', {
+        code: 'PROJECT_UPDATE_NOT_ENABLED',
+      });
+    }
+
+    const bomType = await repo.findBomType(orgId, projectId);
+    if (!bomType) throw createError(404, 'Project not found');
+
+    // Said the way validateBody says a bad body, pathed to the file, row and field.
+    const issues = input.files.flatMap((file, fileIndex) =>
+      bomRowIssues(file.updatedBom, bomType).map(
+        (issue) =>
+          `files.${fileIndex}.updatedBom.${issue.path.join('.')}: ${issue.message}`,
+      ),
+    );
+    if (issues.length > 0) throw createError(400, issues.join('; '));
+
+    const outcome = await repo.replaceBom({
+      orgId,
+      projectId,
+      boardsCount: input.boardsCount,
+      files: input.files.map((file) => {
+        const { merged, mergedSourceRows } = mergeDuplicateMpns(file.updatedBom);
+        return { id: file.id, updatedBom: merged, mergedSourceRows };
+      }),
+    });
+    if (outcome === 'not_found') throw createError(404, 'Project not found');
+    if (outcome === 'sent_to_vendor') {
+      throw createError(
+        409,
+        'This project has been sent to a vendor and can no longer be edited',
+        {
+          code: 'PROJECT_SENT_TO_VENDOR',
+        },
+      );
+    }
+    if (outcome === 'po_raised') {
+      throw createError(
+        409,
+        'PO/PI has already been raised on this project, so its BOM can no longer be edited',
+        {
+          code: 'PROJECT_PO_RAISED',
+        },
+      );
+    }
+    if (outcome === 'not_sourced') {
+      throw createError(
+        409,
+        'The BOM can only be edited once all its lines have been sourced',
+        {
+          code: 'PROJECT_LINES_NOT_SOURCED',
+        },
+      );
+    }
+    if (outcome === 'file_not_on_project') {
+      throw createError(400, 'Every BOM file must belong to this project', {
+        code: 'BOM_FILE_NOT_ON_PROJECT',
+      });
+    }
+    if (outcome === 'no_lines') {
+      throw createError(400, 'The edited BOM has no line that can be sourced', {
+        code: 'PROJECT_BOM_EMPTY',
+      });
+    }
+
+    // Read back, so the response is the same document `GET /projects/:id` returns.
+    return getOwnProject(orgId, projectId);
   };
 
   return {
@@ -298,6 +344,7 @@ export const createSourcingService = (deps: {
     getProject,
     getOwnProject,
     updateProject,
+    editBom,
     setSelections,
     getVendorTotals,
   };

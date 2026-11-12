@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import { portalOf } from '../../middleware/portal.js';
 import { bearerToken } from '../../shared/helpers/helpers.js';
+import { accountEvents } from '../notifications/emitters/account.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createAuthRepository } from './auth.repository.js';
 import type {
   ChangePasswordInput,
@@ -39,7 +41,8 @@ export const authController = {
 
   confirm: async (req: Request, res: Response): Promise<void> => {
     const data: ConfirmInput = req.body;
-    await service(req).confirm(data);
+    // Announces the signup: a welcome to the new owner, an alert to the fixed addresses.
+    await withNotifications(service(req), accountEvents).confirm(data);
     res.status(204).end();
   },
 

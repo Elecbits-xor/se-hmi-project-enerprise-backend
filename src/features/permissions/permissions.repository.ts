@@ -1,4 +1,15 @@
-import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  notIlike,
+  or,
+} from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import { UNIQUE_VIOLATION, pgErrorOf } from '../../db/errors.js';
 import {
@@ -10,98 +21,313 @@ import {
   permissionGroupPermissions,
   permissionGroups,
   permissions,
+  users,
 } from '../../db/schema/index.js';
-import type { OrgFace, PortalType } from '../../shared/constants/constants.js';
+import {
+  OWNER_ROLE,
+  type OrgFace,
+  type PortalType,
+} from '../../shared/constants/constants.js';
+import { GROUP_FIELDS, QUERY_BATCH_SIZE } from './permissions.constants.js';
+import type {
+  AccessSelection,
+  CreateCustomGroupInput,
+  CreateCustomGroupOutcome,
+  CustomGroupChanges,
+  DeleteCustomGroupOutcome,
+  DependencyEdge,
+  GroupChildEdge,
+  GroupPermissionEdge,
+  GroupRow,
+  PermissionDetailRow,
+  PermissionHolderRow,
+  UpdateCustomGroupInput,
+  UpdateCustomGroupOutcome,
+  EdgeMap,
+} from './permissions.types.js';
 
 /**
- * Permission data access — the only place the resolution SQL lives.
+ * Permission data access — the only place permission queries are built.
  *
- * Resolution is one recursive CTE rather than several round trips, because the answer has to
- * be a single consistent snapshot: reading groups, then their children, then dependencies as
- * separate queries would let a concurrent access edit land between them and produce a set that
- * never existed. It is also on the hot path of every gated request.
+ * Every query goes through the Drizzle query builder. Resolution follows the group tree and the
+ * dependency graph to any depth. The builder has no `WITH RECURSIVE`, so the tree and dependency
+ * links for a face are loaded in one query each (a few hundred rows, the catalogue plus custom
+ * templates) and followed in memory by `reachable`. That keeps a resolve at three round trips
+ * whatever the depth.
  */
-
-/** A permission row as the hierarchy view needs it. */
-export interface PermissionDetailRow {
-  id: string;
-  key: string;
-  resource: string;
-  action: string;
-  description: string | null;
-}
-
-/** A group row plus its scope — `orgId === null` is a system group every org sees. */
-export interface GroupRow {
-  id: string;
-  key: string;
-  name: string;
-  orgId: string | null;
-  description: string | null;
-}
 
 /**
- * The resolution CTE, shared by every read that needs a membership's effective set.
- *
- * Three stages, in order, because each feeds the next:
- *  1. `reachable_groups` — every group the membership holds, then transitively every group
- *     those include. `UNION` (not `UNION ALL`) is what makes this terminate: a cycle in the
- *     hierarchy re-visits a group that is already in the result and adds nothing, so the
- *     recursion stops instead of looping. The seed validator rejects cycles too, but this
- *     must hold for custom groups an owner builds through the API.
- *  2. `granted` — the permissions those groups hold directly, plus the membership's inline
- *     grants.
- *  3. `closed` — the dependency closure: anything a granted permission cannot work without,
- *     recursively, since a dependency may itself depend on something.
- *
- * Kept as raw SQL through `db.query` rather than assembled with the query builder: Drizzle
- * expresses `WITH RECURSIVE` awkwardly, and this is the one query in the codebase whose exact
- * shape matters most for correctness and for reading the plan.
+ * `value` as an `ILIKE` pattern that matches it exactly, ignoring case. `ILIKE` reads `%` and `_`
+ * as wildcards, so a role or template name containing one is escaped rather than matching more
+ * than itself.
  */
-const RESOLVE_PERMISSIONS_SQL = `
-  WITH RECURSIVE reachable_groups AS (
-    SELECT group_id FROM membership_groups WHERE membership_id = $1
-    UNION
-    SELECT pgc.child_group_id
-    FROM permission_group_children pgc
-    JOIN reachable_groups rg ON rg.group_id = pgc.parent_group_id
-  ),
-  granted AS (
-    SELECT pgp.permission_id
-    FROM permission_group_permissions pgp
-    JOIN reachable_groups rg ON rg.group_id = pgp.group_id
-    UNION
-    SELECT permission_id FROM membership_permissions WHERE membership_id = $1
-  ),
-  closed AS (
-    SELECT permission_id FROM granted
-    UNION
-    SELECT pd.depends_on_permission_id
-    FROM permission_dependencies pd
-    JOIN closed c ON c.permission_id = pd.permission_id
-  )
-  SELECT p.key
-  FROM closed c
-  JOIN permissions p ON p.id = c.permission_id
-  -- The membership's own portal, so a stale grant pointing at the other face's permission
-  -- (possible if an org's face changed after the grant) can never widen access here.
-  WHERE p.portal_type = $2::portal_type
-`;
+const exactPattern = (value: string): string => value.replace(/[\\%_]/g, '\\$&');
+
+/**
+ * Runs `query` over `ids` in chunks of `QUERY_BATCH_SIZE`, the chunks in parallel, so an `IN`
+ * list stays bounded however many members an org has.
+ */
+const inBatches = async <T>(
+  ids: readonly string[],
+  query: (batch: string[]) => Promise<T[]>,
+): Promise<T[]> => {
+  const batches: string[][] = [];
+  for (let i = 0; i < ids.length; i += QUERY_BATCH_SIZE) {
+    batches.push(ids.slice(i, i + QUERY_BATCH_SIZE));
+  }
+  return (await Promise.all(batches.map(query))).flat();
+};
+
+/** Edges as a lookup: each id to the ids one step on from it. */
+const toEdgeMap = (edges: readonly (readonly [string, string])[]): EdgeMap => {
+  const map = new Map<string, string[]>();
+  for (const [from, to] of edges) {
+    const next = map.get(from);
+    if (next) next.push(to);
+    else map.set(from, [to]);
+  }
+  return map;
+};
+
+/**
+ * Every id reachable from `start` through `edges`, `start` included. An id is followed once, which
+ * is also what stops a cycle from looping: the seed validator rejects cycles, but custom groups an
+ * owner builds through the API must not hang a resolve.
+ */
+const reachable = (start: Iterable<string>, edges: EdgeMap): Set<string> => {
+  const seen = new Set(start);
+  const pending = [...seen];
+  while (pending.length > 0) {
+    for (const next of edges.get(pending.pop() as string) ?? []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      pending.push(next);
+    }
+  }
+  return seen;
+};
+
+/** Every group-tree link whose parent is on the face: system groups and every org's templates. */
+const loadGroupTree = (db: DbClient, portalType: PortalType) =>
+  db.orm
+    .select({
+      parentGroupId: permissionGroupChildren.parentGroupId,
+      childGroupId: permissionGroupChildren.childGroupId,
+    })
+    .from(permissionGroupChildren)
+    .innerJoin(
+      permissionGroups,
+      eq(permissionGroups.id, permissionGroupChildren.parentGroupId),
+    )
+    .where(eq(permissionGroups.portalType, portalType));
+
+/** Every dependency link on the face. */
+const loadDependencies = (db: DbClient, portalType: PortalType) =>
+  db.orm
+    .select({
+      permissionId: permissionDependencies.permissionId,
+      dependsOnPermissionId: permissionDependencies.dependsOnPermissionId,
+    })
+    .from(permissionDependencies)
+    .innerJoin(permissions, eq(permissions.id, permissionDependencies.permissionId))
+    .where(eq(permissions.portalType, portalType));
 
 export const createPermissionsRepository = (db: DbClient) => ({
   /**
    * The membership's effective permission KEYS. The gate's only read, so it returns the
    * narrowest possible thing — a key list, no rows, no joins the caller must interpret.
+   *
+   *  1. In parallel: the member's groups, the member's inline permissions, the face's group-tree
+   *     links and the face's dependency links.
+   *  2. In memory: expand the groups through the tree. Then one query for the permissions those
+   *     groups hold.
+   *  3. In memory: add the inline permissions and everything they all depend on. Then one query
+   *     for the keys, on the member's own face only.
    */
   resolveKeys: async (
     membershipId: string,
     portalType: PortalType,
   ): Promise<string[]> => {
-    const rows = await db.query<{ key: string }>(RESOLVE_PERMISSIONS_SQL, [
-      membershipId,
-      portalType,
+    const [heldGroups, inlineGrants, tree, dependencies] = await Promise.all([
+      db.orm
+        .select({ id: membershipGroups.groupId })
+        .from(membershipGroups)
+        .where(eq(membershipGroups.membershipId, membershipId)),
+      db.orm
+        .select({ id: membershipPermissions.permissionId })
+        .from(membershipPermissions)
+        .where(eq(membershipPermissions.membershipId, membershipId)),
+      loadGroupTree(db, portalType),
+      loadDependencies(db, portalType),
     ]);
+
+    const groupIds = reachable(
+      heldGroups.map((g) => g.id),
+      toEdgeMap(tree.map((e) => [e.parentGroupId, e.childGroupId])),
+    );
+    const groupGrants =
+      groupIds.size === 0
+        ? []
+        : await db.orm
+            .select({ id: permissionGroupPermissions.permissionId })
+            .from(permissionGroupPermissions)
+            .where(inArray(permissionGroupPermissions.groupId, [...groupIds]));
+
+    const permissionIds = reachable(
+      [...groupGrants, ...inlineGrants].map((p) => p.id),
+      toEdgeMap(dependencies.map((d) => [d.permissionId, d.dependsOnPermissionId])),
+    );
+    if (permissionIds.size === 0) return [];
+
+    const rows = await db.orm
+      .select({ key: permissions.key })
+      .from(permissions)
+      .where(
+        and(
+          inArray(permissions.id, [...permissionIds]),
+          // The membership's own portal, so a stale grant pointing at the other face's
+          // permission (possible if an org's face changed after the grant) can never widen
+          // access here.
+          eq(permissions.portalType, portalType),
+        ),
+      );
     return rows.map((r) => r.key);
+  },
+
+  /**
+   * The reverse of `resolveKeys`: every ACTIVE member of one (org, portal) whose effective set
+   * contains the key — used to work out who to notify. Member-first:
+   *
+   *  1. In parallel: the key's permission id, the org face's memberships, the face's group-tree
+   *     links and dependency links. In memory, `implying` = the key's permission plus every
+   *     permission that depends on it, since holding any of those pulls the key in.
+   *  2. In parallel, batched over the memberships: their users (name, email, active), their
+   *     inline permissions that are in `implying`, and their groups. In memory, each member's
+   *     groups are expanded down the tree, as `resolveKeys` does.
+   *  3. Batched over those groups: the ones holding a permission in `implying`.
+   *
+   * A member qualifies through such a group, an inline grant of such a permission, or by being
+   * the owner — owners bypass permission checks entirely (`checkPermission`), so an unknown key
+   * still reaches them.
+   */
+  listMembershipsWithPermission: async (
+    orgId: string,
+    portalType: PortalType,
+    key: string,
+  ): Promise<PermissionHolderRow[]> => {
+    const [target, members, tree, dependencies] = await Promise.all([
+      db.orm
+        .select({ id: permissions.id })
+        .from(permissions)
+        .where(and(eq(permissions.key, key), eq(permissions.portalType, portalType))),
+      db.orm
+        .select({
+          membershipId: memberships.id,
+          orgId: memberships.orgId,
+          portalType: memberships.portalType,
+          role: memberships.role,
+          userId: memberships.userId,
+        })
+        .from(memberships)
+        .where(and(eq(memberships.orgId, orgId), eq(memberships.portalType, portalType))),
+      loadGroupTree(db, portalType),
+      loadDependencies(db, portalType),
+    ]);
+    if (members.length === 0) return [];
+
+    const keyPermissionId = target[0]?.id;
+    const implying = keyPermissionId
+      ? reachable(
+          [keyPermissionId],
+          toEdgeMap(dependencies.map((d) => [d.dependsOnPermissionId, d.permissionId])),
+        )
+      : new Set<string>();
+    const membershipIds = members.map((m) => m.membershipId);
+
+    const [people, inlineGrants, heldGroups] = await Promise.all([
+      inBatches(
+        members.map((m) => m.userId),
+        (batch) =>
+          db.orm
+            .select({ id: users.id, email: users.email, fullName: users.fullName })
+            .from(users)
+            .where(and(inArray(users.id, batch), eq(users.isActive, true))),
+      ),
+      implying.size === 0
+        ? []
+        : inBatches(membershipIds, (batch) =>
+            db.orm
+              .select({ membershipId: membershipPermissions.membershipId })
+              .from(membershipPermissions)
+              .where(
+                and(
+                  inArray(membershipPermissions.membershipId, batch),
+                  inArray(membershipPermissions.permissionId, [...implying]),
+                ),
+              ),
+          ),
+      implying.size === 0
+        ? []
+        : inBatches(membershipIds, (batch) =>
+            db.orm
+              .select({
+                membershipId: membershipGroups.membershipId,
+                groupId: membershipGroups.groupId,
+              })
+              .from(membershipGroups)
+              .where(inArray(membershipGroups.membershipId, batch)),
+          ),
+    ]);
+
+    // Each member's groups, expanded down the tree.
+    const childLinks = toEdgeMap(tree.map((e) => [e.parentGroupId, e.childGroupId]));
+    const groupsByMember = new Map<string, Set<string>>();
+    for (const [membershipId, held] of toEdgeMap(
+      heldGroups.map((h) => [h.membershipId, h.groupId]),
+    )) {
+      groupsByMember.set(membershipId, reachable(held, childLinks));
+    }
+    const allGroupIds = [...new Set([...groupsByMember.values()].flatMap((g) => [...g]))];
+
+    const grantingGroups = new Set(
+      (allGroupIds.length === 0
+        ? []
+        : await inBatches(allGroupIds, (batch) =>
+            db.orm
+              .select({ groupId: permissionGroupPermissions.groupId })
+              .from(permissionGroupPermissions)
+              .where(
+                and(
+                  inArray(permissionGroupPermissions.groupId, batch),
+                  inArray(permissionGroupPermissions.permissionId, [...implying]),
+                ),
+              ),
+          )
+      ).map((g) => g.groupId),
+    );
+
+    const personById = new Map(people.map((p) => [p.id, p]));
+    const inlineHolders = new Set(inlineGrants.map((g) => g.membershipId));
+    const holders: PermissionHolderRow[] = [];
+    for (const member of members) {
+      const person = personById.get(member.userId);
+      if (!person) continue; // inactive user
+      const qualifies =
+        member.role === OWNER_ROLE ||
+        inlineHolders.has(member.membershipId) ||
+        [...(groupsByMember.get(member.membershipId) ?? [])].some((g) =>
+          grantingGroups.has(g),
+        );
+      if (!qualifies) continue;
+      holders.push({
+        membershipId: member.membershipId,
+        orgId: member.orgId,
+        portalType: member.portalType,
+        email: person.email,
+        fullName: person.fullName,
+      });
+    }
+    return holders;
   },
 
   /** Every permission on a portal — the leaves of the hierarchy tree. */
@@ -142,9 +368,7 @@ export const createPermissionsRepository = (db: DbClient) => ({
       .orderBy(asc(permissionGroups.name)),
 
   /** The hierarchy edges among a set of groups. */
-  listGroupChildren: async (
-    groupIds: string[],
-  ): Promise<{ parentGroupId: string; childGroupId: string }[]> => {
+  listGroupChildren: async (groupIds: string[]): Promise<GroupChildEdge[]> => {
     if (groupIds.length === 0) return [];
     return db.orm
       .select({
@@ -156,9 +380,7 @@ export const createPermissionsRepository = (db: DbClient) => ({
   },
 
   /** Which permissions each group holds directly. */
-  listGroupPermissions: async (
-    groupIds: string[],
-  ): Promise<{ groupId: string; permissionId: string }[]> => {
+  listGroupPermissions: async (groupIds: string[]): Promise<GroupPermissionEdge[]> => {
     if (groupIds.length === 0) return [];
     return db.orm
       .select({
@@ -170,9 +392,7 @@ export const createPermissionsRepository = (db: DbClient) => ({
   },
 
   /** Every dependency edge on a portal, for the tree's `dependsOn` and for PUT validation. */
-  listDependencies: async (
-    portalType: OrgFace,
-  ): Promise<{ permissionId: string; dependsOnPermissionId: string }[]> =>
+  listDependencies: async (portalType: OrgFace): Promise<DependencyEdge[]> =>
     db.orm
       .select({
         permissionId: permissionDependencies.permissionId,
@@ -183,9 +403,7 @@ export const createPermissionsRepository = (db: DbClient) => ({
       .where(eq(permissions.portalType, portalType)),
 
   /** A membership's STORED access — what was ticked, not what it resolves to. */
-  findMembershipAccess: async (
-    membershipId: string,
-  ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
+  findMembershipAccess: async (membershipId: string): Promise<AccessSelection> => {
     const [groups, perms] = await Promise.all([
       db.orm
         .select({ groupId: membershipGroups.groupId })
@@ -295,46 +513,12 @@ export const createPermissionsRepository = (db: DbClient) => ({
   },
 
   /**
-   * The distinct role names on an (org, portal), for the invite dialog's suggestions: the names
-   * members hold, plus every role template's name — a template nobody holds yet still has to be
-   * pickable, or it could never be handed out by name. `owner` is excluded: it is not a name an
-   * owner may type, so offering it would suggest otherwise.
-   */
-  listRoleNamesInUse: async (
-    orgId: string,
-    portalType: PortalType,
-    ownerRole: string,
-  ): Promise<string[]> => {
-    const rows = await db.query<{ role: string }>(
-      `SELECT role FROM (
-         SELECT role FROM memberships
-          WHERE org_id = $1 AND portal_type = $2::portal_type AND lower(role) <> $3
-         UNION
-         SELECT name AS role FROM permission_groups
-          WHERE org_id = $1 AND portal_type = $2::portal_type AND lower(name) <> $3
-       ) names
-       ORDER BY role`,
-      [orgId, portalType, ownerRole],
-    );
-    return rows.map((r) => r.role);
-  },
-
-  /** Count of memberships holding a group — lets a delete explain what it would affect. */
-  countMembershipsWithGroup: async (groupId: string): Promise<number> => {
-    const rows = await db.orm
-      .select({ count: sql<number>`count(*)::int` })
-      .from(membershipGroups)
-      .where(eq(membershipGroups.groupId, groupId));
-    return rows[0]?.count ?? 0;
-  },
-
-  /**
    * This org's custom groups on one portal — its role templates. Never a system group and never
    * another org's: both halves of the `and` are the tenant boundary for the template routes.
    */
   listCustomGroups: async (orgId: string, portalType: OrgFace): Promise<GroupRow[]> =>
     db.orm
-      .select(groupFields)
+      .select(GROUP_FIELDS)
       .from(permissionGroups)
       .where(
         and(
@@ -351,7 +535,7 @@ export const createPermissionsRepository = (db: DbClient) => ({
     groupId: string,
   ): Promise<GroupRow | undefined> => {
     const rows = await db.orm
-      .select(groupFields)
+      .select(GROUP_FIELDS)
       .from(permissionGroups)
       .where(
         and(
@@ -384,7 +568,7 @@ export const createPermissionsRepository = (db: DbClient) => ({
         and(
           eq(permissionGroups.portalType, portalType),
           eq(permissionGroups.orgId, orgId),
-          sql`lower(${permissionGroups.name}) = lower(${name})`,
+          ilike(permissionGroups.name, exactPattern(name)),
           exceptGroupId ? ne(permissionGroups.id, exceptGroupId) : undefined,
         ),
       )
@@ -403,20 +587,14 @@ export const createPermissionsRepository = (db: DbClient) => ({
   reachesGroup: async (
     fromGroupIds: string[],
     targetGroupId: string,
+    portalType: OrgFace,
   ): Promise<boolean> => {
     if (fromGroupIds.length === 0) return false;
-    const rows = await db.query<{ found: number }>(
-      `WITH RECURSIVE reach AS (
-         SELECT unnest($1::text[]) AS group_id
-         UNION
-         SELECT pgc.child_group_id
-         FROM permission_group_children pgc
-         JOIN reach r ON r.group_id = pgc.parent_group_id
-       )
-       SELECT 1 AS found FROM reach WHERE group_id = $2 LIMIT 1`,
-      [fromGroupIds, targetGroupId],
-    );
-    return rows.length > 0;
+    const tree = await loadGroupTree(db, portalType);
+    return reachable(
+      fromGroupIds,
+      toEdgeMap(tree.map((e) => [e.parentGroupId, e.childGroupId])),
+    ).has(targetGroupId);
   },
 
   /**
@@ -424,15 +602,9 @@ export const createPermissionsRepository = (db: DbClient) => ({
    * a template never exists half-filled. `key_taken` is the `(key, portal, org)` unique index
    * firing — another template already slugs to the same key.
    */
-  createCustomGroup: async (input: {
-    key: string;
-    name: string;
-    description: string | null;
-    orgId: string;
-    portalType: OrgFace;
-    groupIds: string[];
-    permissionIds: string[];
-  }): Promise<{ id: string } | { reason: 'key_taken' }> => {
+  createCustomGroup: async (
+    input: CreateCustomGroupInput,
+  ): Promise<CreateCustomGroupOutcome> => {
     try {
       return await db.transaction(async (tx) => {
         const [row] = await tx.orm
@@ -466,16 +638,11 @@ export const createPermissionsRepository = (db: DbClient) => ({
    */
   updateCustomGroup: async (
     groupId: string,
-    input: {
-      name?: { from: string; to: string; key: string };
-      description?: string | null;
-      contents?: { groupIds: string[]; permissionIds: string[] };
-      ownerRole: string;
-    },
-  ): Promise<{ ok: true } | { reason: 'key_taken' }> => {
+    input: UpdateCustomGroupInput,
+  ): Promise<UpdateCustomGroupOutcome> => {
     try {
       return await db.transaction(async (tx) => {
-        const set: { name?: string; key?: string; description?: string | null } = {};
+        const set: CustomGroupChanges = {};
         if (input.name) {
           set.name = input.name.to;
           set.key = input.name.key;
@@ -489,12 +656,22 @@ export const createPermissionsRepository = (db: DbClient) => ({
         }
 
         if (input.name && input.name.from !== input.name.to) {
-          await tx.query(
-            `UPDATE memberships SET role = $1, updated_at = now()
-              WHERE role = $2 AND lower(role) <> $3
-                AND id IN (SELECT membership_id FROM membership_groups WHERE group_id = $4)`,
-            [input.name.to, input.name.from, input.ownerRole, groupId],
-          );
+          await tx.orm
+            .update(memberships)
+            .set({ role: input.name.to, updatedAt: new Date() })
+            .where(
+              and(
+                eq(memberships.role, input.name.from),
+                notIlike(memberships.role, exactPattern(input.ownerRole)),
+                inArray(
+                  memberships.id,
+                  tx.orm
+                    .select({ id: membershipGroups.membershipId })
+                    .from(membershipGroups)
+                    .where(eq(membershipGroups.groupId, groupId)),
+                ),
+              ),
+            );
         }
 
         if (input.contents) {
@@ -527,84 +704,40 @@ export const createPermissionsRepository = (db: DbClient) => ({
    * through its foreign key, so the two serialize. Without the lock an assignment landing
    * between count and delete would be cascaded away — someone silently losing their access.
    *
-   * The `org_id = $2` filter is what makes a system group (NULL) undeletable here.
+   * The `orgId` filter is what makes a system group (NULL) undeletable here.
    */
   deleteCustomGroup: async (
     orgId: string,
     portalType: OrgFace,
     groupId: string,
-  ): Promise<
-    { ok: true } | { reason: 'not_found' } | { reason: 'in_use'; count: number }
-  > =>
+  ): Promise<DeleteCustomGroupOutcome> =>
     db.transaction(async (tx) => {
-      const locked = await tx.query<{ id: string }>(
-        `SELECT id FROM permission_groups
-          WHERE id = $1 AND org_id = $2 AND portal_type = $3::portal_type
-          FOR UPDATE`,
-        [groupId, orgId, portalType],
-      );
+      const locked = await tx.orm
+        .select({ id: permissionGroups.id })
+        .from(permissionGroups)
+        .where(
+          and(
+            eq(permissionGroups.id, groupId),
+            eq(permissionGroups.orgId, orgId),
+            eq(permissionGroups.portalType, portalType),
+          ),
+        )
+        .for('update');
       if (locked.length === 0) return { reason: 'not_found' as const };
 
       const [counted] = await tx.orm
-        .select({ count: sql<number>`count(*)::int` })
+        .select({ count: count() })
         .from(membershipGroups)
         .where(eq(membershipGroups.groupId, groupId));
-      const count = counted?.count ?? 0;
-      if (count > 0) return { reason: 'in_use' as const, count };
+      const holders = counted?.count ?? 0;
+      if (holders > 0) return { reason: 'in_use' as const, count: holders };
 
       await tx.orm
         .delete(permissionGroups)
         .where(and(eq(permissionGroups.id, groupId), eq(permissionGroups.orgId, orgId)));
       return { ok: true as const };
     }),
-
-  /**
-   * Makes a role template a member's whole access, and its name their role label, together.
-   *
-   * One transaction, so the label and the access can't disagree. The role update is guarded on
-   * `lower(role) <> owner` in the same statement rather than trusted from an earlier read: an
-   * ownership transfer landing between the service's check and this write would otherwise have
-   * the new owner renamed out of ownership, leaving the org with none. `false` means that race
-   * was lost and nothing was written.
-   */
-  assignGroupAsRole: async (
-    membershipId: string,
-    groupId: string,
-    role: string,
-    ownerRole: string,
-  ): Promise<boolean> =>
-    db.transaction(async (tx) => {
-      const updated = await tx.orm
-        .update(memberships)
-        .set({ role, updatedAt: new Date() })
-        .where(
-          and(
-            eq(memberships.id, membershipId),
-            sql`lower(${memberships.role}) <> ${ownerRole}`,
-          ),
-        )
-        .returning({ id: memberships.id });
-      if (updated.length === 0) return false;
-
-      await tx.orm
-        .delete(membershipGroups)
-        .where(eq(membershipGroups.membershipId, membershipId));
-      await tx.orm
-        .delete(membershipPermissions)
-        .where(eq(membershipPermissions.membershipId, membershipId));
-      await tx.orm.insert(membershipGroups).values({ membershipId, groupId });
-      return true;
-    }),
 });
-
-/** The group columns every read above selects, as `GroupRow`. */
-const groupFields = {
-  id: permissionGroups.id,
-  key: permissionGroups.key,
-  name: permissionGroups.name,
-  orgId: permissionGroups.orgId,
-  description: permissionGroups.description,
-};
 
 /**
  * Writes a group's direct contents: ticked groups as hierarchy edges, ticked permissions as
@@ -630,5 +763,3 @@ const writeGroupContents = async (
       .values(permissionIds.map((permissionId) => ({ groupId, permissionId })));
   }
 };
-
-export type PermissionsRepository = ReturnType<typeof createPermissionsRepository>;

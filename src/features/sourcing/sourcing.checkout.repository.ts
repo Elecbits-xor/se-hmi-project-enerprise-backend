@@ -6,6 +6,7 @@ import {
   bomQuoteOffers,
   components,
 } from '../../db/schema/index.js';
+import type { QuotePackagingSnapshot, QuoteUomSnapshot } from '../../db/schema/index.js';
 import type { OfferReason } from '../../shared/constants/constants.js';
 
 /**
@@ -33,6 +34,13 @@ export interface CheckoutOfferRow {
   quantity: number;
   adjustedQty: number | null;
   source: string;
+  /** The unit the offer was priced in, frozen when it was quoted. Null on offers written before
+   *  the column existed, which the contributor falls back to the default count unit for. */
+  uom: QuoteUomSnapshot | null;
+  /** The catalogue form the offer was priced against — what the order line is supplied in, and
+   *  what the dispatcher's packaging field prefills from. Null when nothing in the catalogue
+   *  matched the supplier's wording. */
+  packaging: QuotePackagingSnapshot | null;
   /** The supplier's own variation wording, kept as order provenance — the catalogue snapshot is
    *  for display, this is what the price and MOQ were actually frozen against. */
   supplierPackaging: string | null;
@@ -66,6 +74,8 @@ export const createSourcingCheckoutRepository = (db: DbClient) => ({
           quantity: bomQuoteOffers.quantity,
           adjustedQty: bomQuoteOffers.adjustedQty,
           source: bomQuoteOffers.source,
+          uom: bomQuoteOffers.uom,
+          packaging: bomQuoteOffers.packaging,
           supplierPackaging: bomQuoteOffers.supplierPackaging,
           mpn: components.mpn,
           description: components.description,

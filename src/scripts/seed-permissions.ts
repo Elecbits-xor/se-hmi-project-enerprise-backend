@@ -1,33 +1,84 @@
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import {
-  permissionSeed,
-  type PermissionSeed,
-} from '../features/permissions/seed/permission-seed.js';
 
 /**
- * CLI: load the system permission catalogue into the permission tables.
- *   npm run db:seed-permissions
+ * CLI: load the system permission catalogue from `data/permission-seed.json`.
+ *   npx tsx src/scripts/seed-permissions.ts
  *
- * The catalogue (permissions, system groups, the group hierarchy, group contents and
- * permission dependencies) is source, not data an operator maintains: it lives in
- * `permission-seed.json` and is validated at import — so by the time this runs, the rows are
- * known to be coherent (no cycles, no dangling ids, nothing crossing portals).
+ * For a new database: migrations create the permission tables empty, and until the catalogue
+ * is in them every route behind `checkPermission` answers 403 for everyone but owners.
  *
- * Idempotent, and safe to run on every deploy: every row upserts by its stable id, and system
- * rows that have LEFT the file are deleted, so removing a permission from the catalogue
- * actually revokes it rather than leaving an orphan nobody maintains.
+ * Idempotent: permissions and system groups upsert by their stable id, and the link tables
+ * insert with `ON CONFLICT DO NOTHING`, so running it twice changes nothing.
  *
- * The one thing it must never touch is an org's own data. Custom groups (`org_id IS NOT NULL`)
- * and the group/permission choices owners made on them are theirs; the deletes below are all
- * scoped to system rows for exactly that reason.
+ * Insert-only on purpose. Rows that are in the database but not in the file are left alone:
+ * deleting them would cascade into `membership_groups` / `membership_permissions` and silently
+ * strip members of access whenever the file is behind the database. Removing a key is the
+ * deliberate "Remove a key" SQL in CLAUDE.md, not a side effect of seeding.
+ *
+ * Org-owned groups (role templates) are never touched: every group in the file is written with
+ * `org_id` NULL.
  *
  * Raw `pg` on purpose, matching migrate.ts and the other seeds: a data load must not depend on
  * the ORM it may outlive, and set-based `unnest` upserts are clearer as SQL than as a builder.
  */
 
-/** Upserts every permission, then every system group. */
+const SEED_FILE = new URL('../../data/permission-seed.json', import.meta.url);
+
+type SeedPermission = {
+  id: string;
+  key: string;
+  resource: string;
+  action: string;
+  portalType: string;
+  description: string | null;
+};
+
+type SeedGroup = {
+  id: string;
+  key: string;
+  name: string;
+  portalType: string;
+  description: string | null;
+};
+
+type PermissionSeed = {
+  permissions: SeedPermission[];
+  permissionGroups: SeedGroup[];
+  permissionGroupChildren: { parentGroupId: string; childGroupId: string }[];
+  permissionGroupPermissions: { groupId: string; permissionId: string }[];
+  permissionDependencies: { permissionId: string; dependsOnPermissionId: string }[];
+};
+
+const SEED_SECTIONS = [
+  'permissions',
+  'permissionGroups',
+  'permissionGroupChildren',
+  'permissionGroupPermissions',
+  'permissionDependencies',
+] as const;
+
+/**
+ * Reads the file and checks it has every section as an array. Row-level coherence (dangling
+ * ids, a link crossing portals) is left to the foreign keys: any bad row aborts the transaction
+ * below, so a broken file loads nothing rather than half a catalogue.
+ */
+const loadSeed = (): PermissionSeed => {
+  const parsed: unknown = JSON.parse(readFileSync(SEED_FILE, 'utf8'));
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('permission-seed.json is not a JSON object');
+  }
+  const missing = SEED_SECTIONS.filter(
+    (section) => !Array.isArray((parsed as Record<string, unknown>)[section]),
+  );
+  if (missing.length > 0) {
+    throw new Error(`permission-seed.json is missing sections: ${missing.join(', ')}`);
+  }
+  return parsed as PermissionSeed;
+};
+
 const UPSERT_PERMISSIONS_SQL = `
   INSERT INTO permissions (id, key, resource, action, portal_type, description)
   SELECT * FROM unnest(
@@ -75,95 +126,8 @@ const INSERT_DEPENDENCIES_SQL = `
   ON CONFLICT DO NOTHING
 `;
 
-/**
- * Stale-row deletes. Each pairs the live table against the file's rows (passed as two parallel
- * arrays and zipped back with `unnest`) and removes what the file no longer lists.
- *
- * The hierarchy and group-contents deletes are restricted to SYSTEM parents/groups: a custom
- * group may legitimately include a system group or hold system permissions, and those rows
- * belong to the org, not to this file.
- */
-const DELETE_STALE_GROUP_CHILDREN_SQL = `
-  DELETE FROM permission_group_children pgc
-  USING permission_groups parent
-  WHERE parent.id = pgc.parent_group_id
-    AND parent.org_id IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM unnest($1::text[], $2::text[]) AS keep(parent_id, child_id)
-      WHERE keep.parent_id = pgc.parent_group_id AND keep.child_id = pgc.child_group_id
-    )
-`;
-
-const DELETE_STALE_GROUP_PERMISSIONS_SQL = `
-  DELETE FROM permission_group_permissions pgp
-  USING permission_groups grp
-  WHERE grp.id = pgp.group_id
-    AND grp.org_id IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM unnest($1::text[], $2::text[]) AS keep(group_id, permission_id)
-      WHERE keep.group_id = pgp.group_id AND keep.permission_id = pgp.permission_id
-    )
-`;
-
-// Dependencies are a property of the permissions themselves, and every permission is a system
-// row — there is no org-owned dependency to protect here.
-const DELETE_STALE_DEPENDENCIES_SQL = `
-  DELETE FROM permission_dependencies pd
-  WHERE NOT EXISTS (
-    SELECT 1 FROM unnest($1::text[], $2::text[]) AS keep(permission_id, depends_on_id)
-    WHERE keep.permission_id = pd.permission_id
-      AND keep.depends_on_id = pd.depends_on_permission_id
-  )
-`;
-
-/**
- * Dropping a permission cascades into `membership_permissions`, and dropping a system group
- * cascades into `membership_groups` — which is the point: a capability that no longer exists
- * must stop being granted. Both are the deliberate consequence of removing a row from the
- * catalogue, so the counts are logged.
- */
-const DELETE_STALE_PERMISSIONS_SQL = `
-  DELETE FROM permissions WHERE id <> ALL($1::text[])
-`;
-
-const DELETE_STALE_GROUPS_SQL = `
-  DELETE FROM permission_groups WHERE org_id IS NULL AND id <> ALL($1::text[])
-`;
-
-/** Column-major view of the seed: every statement above binds parallel arrays, not row tuples. */
-const columns = (seed: PermissionSeed) => ({
-  permissions: {
-    ids: seed.permissions.map((p) => p.id),
-    keys: seed.permissions.map((p) => p.key),
-    resources: seed.permissions.map((p) => p.resource),
-    actions: seed.permissions.map((p) => p.action),
-    portalTypes: seed.permissions.map((p) => p.portalType),
-    descriptions: seed.permissions.map((p) => p.description),
-  },
-  groups: {
-    ids: seed.permissionGroups.map((g) => g.id),
-    keys: seed.permissionGroups.map((g) => g.key),
-    names: seed.permissionGroups.map((g) => g.name),
-    portalTypes: seed.permissionGroups.map((g) => g.portalType),
-    descriptions: seed.permissionGroups.map((g) => g.description),
-  },
-  groupChildren: {
-    parentIds: seed.permissionGroupChildren.map((c) => c.parentGroupId),
-    childIds: seed.permissionGroupChildren.map((c) => c.childGroupId),
-  },
-  groupPermissions: {
-    groupIds: seed.permissionGroupPermissions.map((gp) => gp.groupId),
-    permissionIds: seed.permissionGroupPermissions.map((gp) => gp.permissionId),
-  },
-  dependencies: {
-    permissionIds: seed.permissionDependencies.map((d) => d.permissionId),
-    dependsOnIds: seed.permissionDependencies.map((d) => d.dependsOnPermissionId),
-  },
-});
-
 async function main(): Promise<void> {
-  const seed = permissionSeed;
-  const c = columns(seed);
+  const seed = loadSeed();
 
   const pool = new pg.Pool({
     connectionString: env.databaseUrl,
@@ -174,84 +138,49 @@ async function main(): Promise<void> {
 
   const client = await pool.connect();
   try {
-    // One transaction for the whole catalogue. A half-applied seed is the worst outcome
-    // available: permissions present but their group links missing reads, to the resolver, as
-    // "nobody has this access" — a silent outage rather than a failed deploy.
+    // One transaction for the whole catalogue. Permissions present but their group links
+    // missing reads, to the resolver, as "nobody has this access" — a silent outage rather
+    // than a failed seed.
     await client.query('BEGIN');
 
-    // Parents before links, and every insert before any delete. Upserting first means a
-    // permission whose id was renamed while keeping its key collides with the
-    // (key, portal_type) unique index and aborts the transaction — which is what we want: an
-    // id rename silently re-grants nothing and instead needs a deliberate migration. Deleting
-    // first would have quietly cascaded away every membership's grant of it.
+    // Parents before links, so every foreign key the links point at already exists.
     await client.query(UPSERT_PERMISSIONS_SQL, [
-      c.permissions.ids,
-      c.permissions.keys,
-      c.permissions.resources,
-      c.permissions.actions,
-      c.permissions.portalTypes,
-      c.permissions.descriptions,
+      seed.permissions.map((p) => p.id),
+      seed.permissions.map((p) => p.key),
+      seed.permissions.map((p) => p.resource),
+      seed.permissions.map((p) => p.action),
+      seed.permissions.map((p) => p.portalType),
+      seed.permissions.map((p) => p.description),
     ]);
     await client.query(UPSERT_GROUPS_SQL, [
-      c.groups.ids,
-      c.groups.keys,
-      c.groups.names,
-      c.groups.portalTypes,
-      c.groups.descriptions,
+      seed.permissionGroups.map((g) => g.id),
+      seed.permissionGroups.map((g) => g.key),
+      seed.permissionGroups.map((g) => g.name),
+      seed.permissionGroups.map((g) => g.portalType),
+      seed.permissionGroups.map((g) => g.description),
     ]);
     await client.query(INSERT_GROUP_CHILDREN_SQL, [
-      c.groupChildren.parentIds,
-      c.groupChildren.childIds,
+      seed.permissionGroupChildren.map((c) => c.parentGroupId),
+      seed.permissionGroupChildren.map((c) => c.childGroupId),
     ]);
     await client.query(INSERT_GROUP_PERMISSIONS_SQL, [
-      c.groupPermissions.groupIds,
-      c.groupPermissions.permissionIds,
+      seed.permissionGroupPermissions.map((gp) => gp.groupId),
+      seed.permissionGroupPermissions.map((gp) => gp.permissionId),
     ]);
     await client.query(INSERT_DEPENDENCIES_SQL, [
-      c.dependencies.permissionIds,
-      c.dependencies.dependsOnIds,
+      seed.permissionDependencies.map((d) => d.permissionId),
+      seed.permissionDependencies.map((d) => d.dependsOnPermissionId),
     ]);
-
-    const removed = {
-      groupChildren:
-        (
-          await client.query(DELETE_STALE_GROUP_CHILDREN_SQL, [
-            c.groupChildren.parentIds,
-            c.groupChildren.childIds,
-          ])
-        ).rowCount ?? 0,
-      groupPermissions:
-        (
-          await client.query(DELETE_STALE_GROUP_PERMISSIONS_SQL, [
-            c.groupPermissions.groupIds,
-            c.groupPermissions.permissionIds,
-          ])
-        ).rowCount ?? 0,
-      dependencies:
-        (
-          await client.query(DELETE_STALE_DEPENDENCIES_SQL, [
-            c.dependencies.permissionIds,
-            c.dependencies.dependsOnIds,
-          ])
-        ).rowCount ?? 0,
-      permissions:
-        (await client.query(DELETE_STALE_PERMISSIONS_SQL, [c.permissions.ids]))
-          .rowCount ?? 0,
-      groups: (await client.query(DELETE_STALE_GROUPS_SQL, [c.groups.ids])).rowCount ?? 0,
-    };
 
     await client.query('COMMIT');
 
     logger.info(
       {
-        applied: {
-          permissions: seed.permissions.length,
-          groups: seed.permissionGroups.length,
-          groupChildren: seed.permissionGroupChildren.length,
-          groupPermissions: seed.permissionGroupPermissions.length,
-          dependencies: seed.permissionDependencies.length,
-        },
-        removed,
+        permissions: seed.permissions.length,
+        groups: seed.permissionGroups.length,
+        groupChildren: seed.permissionGroupChildren.length,
+        groupPermissions: seed.permissionGroupPermissions.length,
+        dependencies: seed.permissionDependencies.length,
       },
       'Permission catalogue seeded',
     );

@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
+import { ORG_FACES } from '../../shared/constants/constants.js';
 import { z } from '../../shared/zod.js';
 import {
   createSubmissionSchema,
@@ -11,31 +12,37 @@ import {
 
 /** OpenAPI registration for the submissions routes. */
 export const registerSubmissionsDocs = (registry: OpenAPIRegistry): void => {
-  registry.registerPath({
-    method: 'post',
-    path: '/customer/orgs/{orgId}/submissions',
-    tags: ['Submissions'],
-    summary: 'Submit a consult query or feedback (same endpoint, different kind)',
-    security: [{ bearerAuth: [] }],
-    request: {
-      params: z.object({ orgId: z.string().uuid() }),
-      body: jsonBody(createSubmissionSchema),
-    },
-    responses: {
-      201: jsonResponse('Created', submissionSchema),
-      400: errorResponse('Invalid organization id or request body'),
-      401: errorResponse('Missing, invalid, or expired token'),
-      403: errorResponse('Not a member of the org'),
-      default: errorResponse('Unexpected error'),
-    },
-  });
+  // One router on both trees; the face it is sent through is the face the row records.
+  for (const face of ORG_FACES) {
+    registry.registerPath({
+      method: 'post',
+      path: `/${face}/orgs/{orgId}/submissions`,
+      tags: ['Submissions'],
+      summary: `Send feedback to the Elecbits team (${face} portal)`,
+      description:
+        'Any member of the org may send it; there is no permission gate. The row records the ' +
+        `face it came through (\`${face}\`), read from the caller's membership rather than the ` +
+        'body. The admin console sends through the customer tree.',
+      security: [{ bearerAuth: [] }],
+      request: {
+        params: z.object({ orgId: z.string().uuid() }),
+        body: jsonBody(createSubmissionSchema),
+      },
+      responses: {
+        201: jsonResponse('Created', submissionSchema),
+        400: errorResponse('Invalid organization id or request body'),
+        401: errorResponse('Missing, invalid, or expired token'),
+        403: errorResponse('Not a member of the org on this portal'),
+        default: errorResponse('Unexpected error'),
+      },
+    });
+  }
 
-  // Platform (god-mode): the staff inbox across all orgs.
   registry.registerPath({
     method: 'get',
     path: '/platform/submissions',
     tags: ['Submissions'],
-    summary: 'List submissions across all orgs (filter by kind/status, paged) — god-mode',
+    summary: 'List feedback across all orgs (filter by portal/status, paged) — god-mode',
     security: [{ bearerAuth: [] }],
     request: {
       query: listSubmissionsQuerySchema,

@@ -12,7 +12,7 @@ import {
 /**
  * Submissions routes for the PLATFORM portal — mounted at /api/v1/platform/submissions.
  *
- *   GET   /       list submissions across ALL orgs (filter by kind/status, paged) — god-mode
+ *   GET   /       list submissions across ALL orgs (filter by portal/status, paged) — god-mode
  *   PATCH /:id    { status }  triage a submission (open/closed)
  *
  * Cross-tenant by design (no `:orgId` — the staff inbox spans customers), so it gates on

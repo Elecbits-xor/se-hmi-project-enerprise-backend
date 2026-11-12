@@ -1,0 +1,1 @@
+ALTER TABLE "notification_recipient_policies" ADD COLUMN "fixed_emails" text[];

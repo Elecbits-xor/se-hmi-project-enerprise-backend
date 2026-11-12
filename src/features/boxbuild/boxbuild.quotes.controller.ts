@@ -5,6 +5,8 @@ import {
   type BoxBuildLineKind,
 } from '../../shared/constants/constants.js';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { boxbuildQuoteEvents } from '../notifications/emitters/boxbuild.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
 import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
@@ -24,13 +26,16 @@ import { createBoxBuildQuotesService } from './boxbuild.quotes.service.js';
  *  the approval gate reads, the RFQ service that gates vendor access, and the request logger. The
  *  PO/PI check that freezes an accept lives in the repository, inside the accept's transaction. */
 const service = (req: Request) =>
-  createBoxBuildQuotesService({
-    repo: createBoxBuildQuotesRepository(req.db),
-    reviews: createBoxBuildReviewsRepository(req.db),
-    rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
-    log: req.log,
-  });
+  withNotifications(
+    createBoxBuildQuotesService({
+      repo: createBoxBuildQuotesRepository(req.db),
+      reviews: createBoxBuildReviewsRepository(req.db),
+      rfq: createRfqService({ repo: createRfqRepository(req.db) }),
+      phases: createBoxBuildPhaseReader(createBoxBuildProductionRepository(req.db)),
+      log: req.log,
+    }),
+    boxbuildQuoteEvents,
+  );
 
 const isLineKind = (value: string): value is BoxBuildLineKind =>
   (BOX_BUILD_LINE_KINDS as readonly string[]).includes(value);
@@ -176,7 +181,11 @@ export const boxbuildQuotesController = {
     const data: SetBoxBuildAcceptedQuoteInput = req.body;
     res.json(
       await service(req).setAcceptedQuoteForCustomer(
-        { customerOrgId: req.membership.orgId, projectId },
+        {
+          customerOrgId: req.membership.orgId,
+          projectId,
+          membershipId: req.membership.membershipId,
+        },
         data,
       ),
     );

@@ -4,6 +4,7 @@ import {
   type BoxBuildLineKind,
 } from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
+import { taxCodeField } from '../../shared/helpers/tax-code.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -82,7 +83,7 @@ export const boxbuildQuoteCostLineInputSchema = z
     marginBps: z.number().int().min(0).max(1_000_000).default(0),
     // HSN (goods) or SAC (services) for THIS sub-line — one category can mix a connector and an
     // MCU under different codes, which a single category-level code could not say.
-    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    taxCode: taxCodeField.nullable().default(null),
     // A one-time cost (tooling, setup, a fixture) rather than a per-unit one. Informational: it
     // does not change the sum.
     amortization: z.boolean().default(false),
