@@ -3,6 +3,7 @@ import type { DbClient } from '../../db/client.js';
 import type { PortalType } from '../../shared/constants/constants.js';
 import {
   assemblyProjects,
+  boxbuildProjects,
   sourcingProjects,
   fabProjects,
   documentShares,
@@ -95,14 +96,18 @@ export type ShareRow = {
   createdAt: Date;
 };
 
+// A share's project name, coalesced across every detail table because that is where a
+// project's name lives — `projects`, the supertype, has none. Exactly one arm can be non-null
+// for a given id, and each query that selects it left-joins all four on the share's project.
+// Fabrication was missing at first and went unnoticed only because fab projects never had
+// documents attached until that claim was fixed (docs/26 §6.7); box build was missing too, so
+// its requirement files listed with an empty project name.
+const shareProjectName = sql<
+  string | null
+>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name}, ${boxbuildProjects.projectName})`;
+
 // The share-driven projection. Same document columns as `documentSelection`, minus the
 // project (which now comes from the share) and plus who put it there.
-//
-// The name is coalesced across all three detail tables because that is where a project's
-// name lives — `projects`, the supertype, has none. Exactly one arm can be non-null for a
-// given id. Fabrication belongs here as much as the other two: it was missing from the
-// original `documentSelection` and went unnoticed only because fab projects never had
-// documents attached until that claim was fixed (docs/26 §6.7).
 const sharedDocumentSelection = {
   id: documents.id,
   orgId: documents.orgId,
@@ -118,9 +123,7 @@ const sharedDocumentSelection = {
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   projectId: documentShares.projectId,
-  projectName: sql<
-    string | null
-  >`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
+  projectName: shareProjectName,
   // The org that owns the bytes. On a share row that is also the org that shared it:
   // `document_shares_document_fk` pairs the document with its owner, so `shared_by_org_id`
   // cannot be anyone else. One field answers both questions, and it is never null.
@@ -442,6 +445,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .leftJoin(sourcingProjects, eq(sourcingProjects.id, documentShares.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
+      .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, documentShares.projectId))
       .innerJoin(organizations, eq(organizations.id, documents.orgId))
       .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
       .leftJoin(users, eq(users.id, memberships.userId))
@@ -584,9 +588,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .select({
         id: documentShares.id,
         projectId: documentShares.projectId,
-        projectName: sql<
-          string | null
-        >`coalesce(${sourcingProjects.name}, ${assemblyProjects.name}, ${fabProjects.name})`,
+        projectName: shareProjectName,
         sharedWithOrgId: documentShares.sharedWithOrgId,
         sharedWithOrgName: organizations.name,
         sharedWithPortal: documentShares.sharedWithPortal,
@@ -597,6 +599,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
       .leftJoin(sourcingProjects, eq(sourcingProjects.id, documentShares.projectId))
       .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
       .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
+      .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, documentShares.projectId))
       .leftJoin(organizations, eq(organizations.id, documentShares.sharedWithOrgId))
       .where(
         and(
@@ -655,6 +658,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, documentShares.projectId))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, documentShares.projectId))
         .leftJoin(fabProjects, eq(fabProjects.id, documentShares.projectId))
+        .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, documentShares.projectId))
         .innerJoin(organizations, eq(organizations.id, documents.orgId))
         .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
         .leftJoin(users, eq(users.id, memberships.userId))
