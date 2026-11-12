@@ -121,6 +121,12 @@ import { issueAssemblySopSchema, saveAssemblySopSchema } from './boxbuild.sop.sc
  *   POST   /projects/:projectId/production/media                    attach an uploaded file
  *   DELETE /projects/:projectId/production/media/:mediaId
  *
+ * And the requirement FILES the customer attached to the sections, reached through the RFQ share
+ * rather than through document shares (boxbuild.files.service.ts):
+ *
+ *   GET    /projects/:projectId/files                   every file the sections name, as I read them
+ *   GET    /projects/:projectId/files/:documentId       one of them, with a presigned download link
+ *
  * Elecbits' requirement INTAKE — reviewing a customer's draft and raising gap questions on it —
  * is not here: it is gated to the Elecbits org rather than by the RFQ share these routes use, so
  * it has its own router (boxbuild.intake.routes.ts, mounted at /boxbuild/intake).
@@ -362,8 +368,14 @@ vendorBoxbuildRoutes.post(
   boxbuildClientQuoteController.withdrawQuote,
 );
 
-// A file the customer attached to the requirements, with a presigned download link. Any
-// vendor member of the org: the gate is the RFQ share, not a role.
+// The files the customer attached to the requirements: the list, then one of them with a
+// presigned download link. Any vendor member of the org: the gate is the RFQ share, not a role.
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/files',
+  checkPermission(PERMISSIONS.BOXBUILD_PROJECT.VIEW),
+  boxbuildFilesController.listRequirementFilesAsVendor,
+);
+
 vendorBoxbuildRoutes.get(
   '/projects/:projectId/files/:documentId',
   checkPermission(PERMISSIONS.BOXBUILD_PROJECT.VIEW),

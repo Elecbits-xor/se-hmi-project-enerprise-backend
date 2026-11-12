@@ -1,10 +1,12 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DbClient } from '../../db/client.js';
 import {
   boxbuildSections,
   boxbuildSectionVendorSpecs,
   documentShares,
   documents,
+  memberships,
+  users,
 } from '../../db/schema/index.js';
 
 /** The stored facts about a requirement file the vendor download needs. */
@@ -12,6 +14,26 @@ export type BoxBuildRequirementFileRow = Pick<
   typeof documents.$inferSelect,
   'id' | 'filename' | 'filetype' | 'filesize' | 'filekey' | 'createdAt'
 >;
+
+/** A requirement file as the vendor's list shows it: no storage key, plus who uploaded it. */
+export type BoxBuildRequirementFileListRow = Pick<
+  typeof documents.$inferSelect,
+  'id' | 'filename' | 'filetype' | 'filesize' | 'createdAt'
+> & { uploaderName: string | null };
+
+/**
+ * The customer's own self-share placing a document on THIS project, which a section save writes
+ * for every file the section names. One predicate for the single-file read and the list, so the
+ * two cannot disagree about what counts as being on the project.
+ */
+const selfSharedOn = (customerOrgId: string, projectId: string) =>
+  and(
+    eq(documentShares.documentId, documents.id),
+    eq(documentShares.projectId, projectId),
+    eq(documentShares.sharedByOrgId, customerOrgId),
+    eq(documentShares.sharedWithOrgId, customerOrgId),
+    eq(documentShares.sharedWithPortal, 'customer'),
+  );
 
 /**
  * Data access for box build requirement files, read on a vendor's behalf. Every read is
@@ -49,16 +71,7 @@ export const createBoxBuildFilesRepository = (db: DbClient) => ({
         createdAt: documents.createdAt,
       })
       .from(documents)
-      .innerJoin(
-        documentShares,
-        and(
-          eq(documentShares.documentId, documents.id),
-          eq(documentShares.projectId, projectId),
-          eq(documentShares.sharedByOrgId, customerOrgId),
-          eq(documentShares.sharedWithOrgId, customerOrgId),
-          eq(documentShares.sharedWithPortal, 'customer'),
-        ),
-      )
+      .innerJoin(documentShares, selfSharedOn(customerOrgId, projectId))
       .where(
         and(
           eq(documents.id, documentId),
@@ -84,6 +97,41 @@ export const createBoxBuildFilesRepository = (db: DbClient) => ({
       )
       .limit(1);
     return rows[0];
+  },
+
+  /**
+   * Those of `documentIds` — the ids the service found named by the project's sections as this
+   * vendor reads them — that the customer owns under its customer face and has placed on THIS
+   * project: the other two conditions of `findRequirementFile`, so a file is listed exactly when
+   * the single-file read would serve it. Unordered; the service orders by placement.
+   */
+  listRequirementFiles: async (
+    customerOrgId: string,
+    projectId: string,
+    documentIds: readonly string[],
+  ): Promise<BoxBuildRequirementFileListRow[]> => {
+    if (documentIds.length === 0) return [];
+    // At most one row per document: the self-share is unique per (document, project, audience).
+    return db.orm
+      .select({
+        id: documents.id,
+        filename: documents.filename,
+        filetype: documents.filetype,
+        filesize: documents.filesize,
+        createdAt: documents.createdAt,
+        uploaderName: users.fullName,
+      })
+      .from(documents)
+      .innerJoin(documentShares, selfSharedOn(customerOrgId, projectId))
+      .leftJoin(memberships, eq(memberships.id, documents.uploadedByMembershipId))
+      .leftJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          inArray(documents.id, [...documentIds]),
+          eq(documents.orgId, customerOrgId),
+          eq(documents.portalType, 'customer'),
+        ),
+      );
   },
 });
 
