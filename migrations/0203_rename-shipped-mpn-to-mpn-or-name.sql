@@ -1,0 +1,1 @@
+ALTER TABLE "shipment_items" RENAME COLUMN "shipped_mpn" TO "shipped_mpn_or_name";
