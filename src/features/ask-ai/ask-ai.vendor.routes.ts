@@ -15,9 +15,9 @@ import { setProjectAskAiSchema } from './ask-ai.schema.js';
  * its own, and the ones customers share with it through an RFQ, which is the vendor side's
  * relation. `:orgId` is the caller's OWN vendor org, as on every vendor route.
  *
- * `ask-ai:manage` is owner-held unless delegated (`legacyOwnerOnly`, so Standard Access does not
- * hand it to every member). Being the Elecbits org and reaching the project are the service's
- * rules on top. `mergeParams` so the params from the mount reach loadMembership and the controller.
+ * `ask-ai:manage` is owner-held unless delegated: the seed puts it in the Organization group and
+ * not in Standard Access, so it does not reach every member. Being the Elecbits org and reaching
+ * the project are the service's rules on top. `mergeParams` so the params from the mount reach loadMembership and the controller.
  */
 export const vendorAskAiRoutes = Router({ mergeParams: true });
 
@@ -25,7 +25,7 @@ vendorAskAiRoutes.use(authenticate, loadMembership);
 
 vendorAskAiRoutes.put(
   '/',
-  checkPermission(PERMISSIONS.ASK_AI.MANAGE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.ASK_AI.MANAGE),
   validateBody(setProjectAskAiSchema),
   askAiController.setForProject,
 );

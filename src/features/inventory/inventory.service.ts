@@ -3,7 +3,6 @@ import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
 import type { MaterialItemType } from '../../shared/constants/constants.js';
 import { normalizeMpn } from '../../shared/helpers/helpers.js';
-import { withMaterialFamily } from '../org-codes/material-code.js';
 import type { DistributorCategoriesService } from '../distributor-categories/index.js';
 import type { CatalogueLookup } from '../sourcing/sourcing.catalogue-lookup.js';
 import { fileComponentUnder } from './component-category.js';
@@ -289,13 +288,23 @@ export const createInventoryService = (deps: {
     orgId: string,
     query: ListInventoryQuery,
   ): Promise<InventoryList> => {
-    const { search, inStock, packagingId, lowStock, category, sort, limit, offset } =
-      query;
+    const {
+      search,
+      inStock,
+      packagingId,
+      lowStock,
+      reserved,
+      category,
+      sort,
+      limit,
+      offset,
+    } = query;
     const { rows, total } = await repo.list(orgId, {
       search,
       inStock,
       packagingId,
       lowStock,
+      reserved,
       category,
       sort,
       limit,
@@ -396,16 +405,24 @@ export const createInventoryService = (deps: {
     ) {
       nextSpecs.category = await componentCategoryCode(orgId, nextSpecs.category);
     }
-    // A component's code prints its category, so moving a part out of `Oth` (the only change
-    // mergeSpecs allows) moves the code with it: `EL-Oth-0000012` -> `EL-Dio-0000012`. Only the
-    // family segment; the number is the part's.
-    const nextCategory = nextSpecs?.category;
-    const recoded =
-      current.itemType === 'component' &&
-      typeof nextCategory === 'string' &&
-      nextCategory !== (current.specs as { category?: unknown } | null)?.category
-        ? withMaterialFamily(current.materialCode, nextCategory)
-        : null;
+    /*
+     * The code does NOT move with the category.
+     *
+     * It used to: moving a part out of `Oth` rewrote `EL-Oth-0000012` to `EL-Dio-0000012`, on the
+     * reasoning that a component's code prints its category and should keep telling the truth.
+     * That held while the code was ours alone. It no longer is — a code is printed on a purchase
+     * order the vendor signs, on the label they put on the box, and on the bin card the part is
+     * stored against. An identifier that rewrites itself invalidates every one of those the
+     * moment somebody corrects a category, and the correction is invisible from the paper.
+     *
+     * So the code is issued once and kept. `specs.category` carries what the part is filed as
+     * now, and the family segment records what it was filed as when the code was issued. The two
+     * can disagree, and that is the point: one is a classification, the other is a name.
+     *
+     * The number was always the stable half — one counter per org across every family exists so
+     * a re-filing could not collide. Keeping the whole code simply extends that promise to the
+     * string anyone actually reads.
+     */
 
     const touchesShelfLife = [
       shelfLifeApplicable,
@@ -428,21 +445,10 @@ export const createInventoryService = (deps: {
         ? { maxStorageTemperatureC: toNumeric(maxStorageTemperatureC) }
         : {}),
       ...(nextSpecs ? { specs: nextSpecs } : {}),
-      ...(recoded
-        ? { materialCode: recoded, materialCodeKey: recoded.toLowerCase() }
-        : {}),
     };
 
     const row = await withConflict(() => repo.update(orgId, id, values));
     if (!row) throw createError(404, 'Inventory item not found');
-    if (recoded) {
-      // The one time a material code moves after issue; labels printed with the old one no
-      // longer match, so it is worth being able to find.
-      log?.info(
-        { orgId, materialId: id, from: current.materialCode, to: recoded },
-        'material code moved out of Oth',
-      );
-    }
 
     // Re-read for the joined creator name — same reason as createItem above.
     return getItem(orgId, id);

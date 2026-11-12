@@ -1,4 +1,5 @@
 import type { DistributorCategoriesService } from '../distributor-categories/index.js';
+import { materialCategoryCodeOf } from '../material-categories/material-category-of.js';
 import { toQuotations } from './sourcing.dto.js';
 import type { QuotationRepository } from './sourcing.quotation.repository.js';
 import type { Quotations } from './sourcing.types.js';
@@ -35,7 +36,29 @@ export const createQuotationService = (deps: {
     const componentRows = await quotations.findComponentsByIds(componentIds);
     const materialCategories = await distributorCategories.fileUnderMany(componentRows);
 
-    return toQuotations(lineRows, offers, componentRows, materialCategories);
+    /*
+     * The words for the codes the org's own parts carry. Resolved here rather than in the join
+     * because the master stores a CODE: the same code can be a shared category or one the org
+     * added, and which of the two a given org may see is a visibility question, not a row the
+     * line can point at.
+     */
+    const ownPartCodes = lineRows.flatMap((line) =>
+      line.materialItemType !== null
+        ? [materialCategoryCodeOf(line.materialItemType, line.materialSpecs)]
+        : [],
+    );
+    const categoryNamesByCode = await quotations.findCategoryNamesByCode(
+      orgId,
+      ownPartCodes,
+    );
+
+    return toQuotations(
+      lineRows,
+      offers,
+      componentRows,
+      materialCategories,
+      categoryNamesByCode,
+    );
   };
 
   return { getQuotations };

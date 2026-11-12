@@ -349,7 +349,7 @@ export const createSourcingVendorQuotesRepository = (db: DbClient) => ({
         catalogueMslName: catalogueMsl.name,
         manufacturer: sql<
           string | null
-        >`coalesce(${components.manufacturer}, ${bomLineItems.manufacturerHint})`,
+        >`coalesce(${bomLineItems.manufacturerHint}, ${components.manufacturer})`,
         // A nested object off the left join: null as a whole when the line has no catalogue part.
         component: {
           id: components.id,

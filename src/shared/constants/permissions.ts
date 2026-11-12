@@ -2,8 +2,7 @@
  * Every permission key in the catalogue, as `PERMISSIONS.<RESOURCE>.<ACTION>`.
  *
  * Route files gate on these rather than string literals, so a typo is a compile error and not
- * a key that silently grants nothing. Mirrors `features/permissions/seed/permission-seed.json`;
- * `npm run validate:permissions` fails if the two drift apart.
+ * a key that silently grants nothing.
  */
 export const PERMISSIONS = {
   ADDRESS: {
@@ -202,11 +201,6 @@ export const PERMISSIONS = {
     SUBMIT: 'iqc-task:submit',
     VIEW: 'iqc-task:view',
   },
-  ITEM_TYPE: {
-    CREATE: 'item-type:create',
-    UPDATE: 'item-type:update',
-    VIEW: 'item-type:view',
-  },
   MATERIAL_CATEGORY: {
     CREATE: 'material-category:create',
     UPDATE: 'material-category:update',
@@ -237,6 +231,18 @@ export const PERMISSIONS = {
   },
   NCR_SUMMARY: {
     VIEW: 'ncr-summary:view',
+  },
+  NOTIFICATION: {
+    VIEW: 'notification:view',
+  },
+  NOTIFICATION_READ: {
+    CREATE: 'notification-read:create',
+  },
+  NOTIFICATION_READ_ALL: {
+    CREATE: 'notification-read-all:create',
+  },
+  NOTIFICATION_UNREAD_COUNT: {
+    VIEW: 'notification-unread-count:view',
   },
   ORDER: {
     VIEW: 'order:view',
@@ -276,6 +282,17 @@ export const PERMISSIONS = {
   PROJECT: {
     VIEW: 'project:view',
   },
+  PROJECT_REFERENCE: {
+    CREATE: 'project-reference:create',
+    DELETE: 'project-reference:delete',
+    VIEW: 'project-reference:view',
+  },
+  PROJECT_SCHEDULE: {
+    CREATE: 'project-schedule:create',
+    DELETE: 'project-schedule:delete',
+    UPDATE: 'project-schedule:update',
+    VIEW: 'project-schedule:view',
+  },
   RECEIPT: {
     VIEW: 'receipt:view',
   },
@@ -291,6 +308,7 @@ export const PERMISSIONS = {
   },
   SOURCING_PROJECT: {
     CREATE: 'sourcing-project:create',
+    UPDATE: 'sourcing-project:update',
     VIEW: 'sourcing-project:view',
   },
   SOURCING_QUOTE: {
@@ -303,14 +321,12 @@ export const PERMISSIONS = {
   STOCK: {
     ADJUST: 'stock:adjust',
     PUTAWAY: 'stock:putaway',
+    RESERVE: 'stock:reserve',
     VIEW: 'stock:view',
   },
   STORAGE_RULE: {
     UPDATE: 'storage-rule:update',
     VIEW: 'storage-rule:view',
-  },
-  SUBMISSION: {
-    CREATE: 'submission:create',
   },
   UPLOAD: {
     DELETE: 'upload:delete',

@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { facilitiesEvents } from '../notifications/emitters/inventory.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createFacilitiesRepository } from './facilities.repository.js';
 import type {
   CreatePlantInput,
@@ -13,8 +15,15 @@ import type {
 import { createFacilitiesService } from './facilities.service.js';
 
 /** Composition root: build the facilities service with a request-scoped repository. */
-const service = (req: Request) =>
+const baseService = (req: Request) =>
   createFacilitiesService({ repo: createFacilitiesRepository(req.db) });
+
+/** Announcing, from the caller's own face; a request with no membership announces nothing. */
+const service = (req: Request) =>
+  withNotifications(
+    baseService(req),
+    req.membership ? facilitiesEvents(req.membership.portalType) : {},
+  );
 
 /** The caller's resolved org + membership, or a 403. Every handler needs both, so the
  *  check lives in one place rather than at the top of each. */

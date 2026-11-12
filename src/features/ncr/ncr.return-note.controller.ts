@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { returnNoteEvents } from '../notifications/emitters/quality.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createVendorReturnNoteRepository } from './ncr.return-note.repository.js';
 import { createVendorReturnNoteService } from './ncr.return-note.service.js';
 import type {
@@ -11,11 +13,14 @@ import type {
 
 /** Composition root: a request-scoped service over the request's DbClient. */
 const service = (req: Request) =>
-  createVendorReturnNoteService({
-    repo: createVendorReturnNoteRepository(req.db),
-    db: req.db,
-    log: req.log,
-  });
+  withNotifications(
+    createVendorReturnNoteService({
+      repo: createVendorReturnNoteRepository(req.db),
+      db: req.db,
+      log: req.log,
+    }),
+    returnNoteEvents,
+  );
 
 const context = (
   req: Request,

@@ -668,7 +668,8 @@ export const createAssemblyQuotesService = (deps: {
    * is what the assembly checkout charges.
    */
   const setAcceptedQuote = async (
-    customerOrgId: string,
+    // `membershipId` is unused here; it is the acting customer the accept notification names.
+    { orgId: customerOrgId }: { orgId: string; membershipId: string },
     projectId: string,
     input: SetAcceptedQuoteInput,
   ): Promise<AcceptedQuoteResult> => {

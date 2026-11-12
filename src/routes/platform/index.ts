@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { authPlatformRoutes } from '../../features/auth/index.js';
 import { meRoutes } from '../../features/me/index.js';
 import { platformAssemblyRoutes } from '../../features/assembly/index.js';
-import { platformFabRoutes } from '../../features/fab/index.js';
 import { platformBomRoutes } from '../../features/bom/index.js';
 import { platformChatRoutes } from '../../features/chat/index.js';
 import { platformSourcingRoutes } from '../../features/sourcing/index.js';
@@ -11,12 +10,17 @@ import { organizationsRoutes } from '../../features/organizations/index.js';
 import { platformPnpRoutes } from '../../features/pnp/index.js';
 import { platformProjectsRoutes } from '../../features/projects/index.js';
 import { platformSubmissionsRoutes } from '../../features/submissions/index.js';
+import {
+  platformNotificationSettingsRoutes,
+  platformRecipientPoliciesRoutes,
+} from '../../features/notifications/index.js';
 import { platformCatalogueRequestRoutes } from '../../features/catalogue-requests/index.js';
 import { platformMslRoutes } from '../../features/msl/index.js';
 import { platformDocumentKindRoutes } from '../../features/document-kind/index.js';
 import { platformPackagingRoutes } from '../../features/packaging/index.js';
 import { platformUomRoutes } from '../../features/uom/index.js';
 import { platformUploadRoutes } from '../../features/uploads/index.js';
+import { platformUsersRoutes } from '../../features/users/index.js';
 import {
   platformOrgVendorProfileRoutes,
   platformVendorProfilesRoutes,
@@ -69,18 +73,16 @@ platformRoutes.use('/me', meRoutes);
 platformRoutes.use('/organizations/:orgId/projects/:projectId/chat', platformChatRoutes);
 platformRoutes.use('/organizations/:orgId/projects', platformProjectsRoutes);
 /*
- * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
- * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
- * its own release instead of ours.
+ * `/sourcing` — the name since the feature began sourcing mechanical and other materials,
+ * not components alone.
  *
- * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
- * which live on the routes and therefore apply to both paths. Remove the old mount once the
- * frontend confirms it has switched (note 77).
+ * It was mounted a second time at `/component-sourcing` so the frontend could migrate on its
+ * own release rather than ours. That alias is gone: the frontend builds every sourcing URL
+ * from `/sourcing` and calls the old path nowhere, which is the condition the alias was
+ * kept for.
  */
 platformRoutes.use('/organizations/:orgId/sourcing', platformSourcingRoutes);
-platformRoutes.use('/organizations/:orgId/component-sourcing', platformSourcingRoutes);
 platformRoutes.use('/organizations/:orgId/assembly', platformAssemblyRoutes);
-platformRoutes.use('/organizations/:orgId/fab', platformFabRoutes);
 platformRoutes.use('/organizations/:orgId/bom-files', platformBomRoutes);
 platformRoutes.use('/organizations/:orgId/gerber-files', platformGerberRoutes);
 platformRoutes.use('/organizations/:orgId/pnp-files', platformPnpRoutes);
@@ -91,12 +93,19 @@ platformRoutes.use(
 );
 platformRoutes.use('/organizations', organizationsRoutes);
 
+// The user directory — every user with the orgs and faces they hold (no org in the path).
+platformRoutes.use('/users', platformUsersRoutes);
+
 // The vendor KYC review queue — every vendor org by review stage (no org in the path). Deciding
 // on one is per-org, on `/organizations/:orgId/vendor-profile` above.
 platformRoutes.use('/vendor-profiles', platformVendorProfilesRoutes);
 
 // The staff inbox — submissions across all orgs (no org in the path).
 platformRoutes.use('/submissions', platformSubmissionsRoutes);
+// The platform-wide notification switches: categories and single events, for every org.
+platformRoutes.use('/notification-settings', platformNotificationSettingsRoutes);
+// Who receives each notification: the recipient strategies Elecbits chose, for every org.
+platformRoutes.use('/notification-recipient-policies', platformRecipientPoliciesRoutes);
 
 // The platform-wide catalogues — the units and the packagings — and the one queue of every org's
 // requests for entries they lack. The platform is their only writer (no `:orgId`: they belong to

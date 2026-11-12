@@ -5,6 +5,8 @@ import {
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { inwardEvents } from '../notifications/emitters/receiving.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createInwardRepository } from './inward.repository.js';
 import type {
   AddInwardLineInput,
@@ -20,15 +22,18 @@ import { grnServiceFor } from '../grn/grn.controller.js';
 
 /** Composition root: build the receiving service with request-scoped repositories. */
 const service = (req: Request) =>
-  createInwardService({
-    repo: createInwardRepository(req.db),
-    grnService: grnServiceFor(req),
-    log: req.log,
-    distributorCategories: createDistributorCategoriesService({
-      repo: createDistributorCategoriesRepository(req.db),
+  withNotifications(
+    createInwardService({
+      repo: createInwardRepository(req.db),
+      grnService: grnServiceFor(req),
       log: req.log,
+      distributorCategories: createDistributorCategoriesService({
+        repo: createDistributorCategoriesRepository(req.db),
+        log: req.log,
+      }),
     }),
-  });
+    inwardEvents,
+  );
 
 /** A validated uuid path param, or a 400 naming which one was wrong. */
 const uuidParam = (req: Request, name: string): string => {

@@ -114,6 +114,34 @@ export const createUomRepository = (db: DbClient) => ({
     return new Map(rows.map((r) => [r.id, r]));
   },
 
+  /**
+   * The ACTIVE unit behind one CODE, as the snapshot a line freezes.
+   *
+   * By code rather than by id because the unit anything falls back to is named by a code the
+   * seed fixes, while its id is whatever the row happened to be created with — a default keyed
+   * on an id would be a different constant in every environment.
+   *
+   * Snapshot-shaped, and active-only, for the same reasons as `findActiveByIds` above: a
+   * retired unit reads as missing so the caller refuses rather than freezing a withdrawn row,
+   * and `status`/`updatedAt` must not travel into a commercial document.
+   */
+  findActiveSnapshotByCode: async (
+    code: string,
+  ): Promise<QuoteUomSnapshot | undefined> => {
+    const rows = await db.orm
+      .select({
+        id: globalUoms.id,
+        code: globalUoms.code,
+        name: globalUoms.name,
+        symbol: globalUoms.symbol,
+        category: globalUoms.category,
+      })
+      .from(globalUoms)
+      .where(and(eq(globalUoms.code, code), eq(globalUoms.status, 'active')))
+      .limit(1);
+    return rows[0];
+  },
+
   /** One unit by its code. The code is canonical in the column, so the caller normalises first. */
   findByCode: async (code: string): Promise<UomRow | undefined> => {
     const rows = await db.orm

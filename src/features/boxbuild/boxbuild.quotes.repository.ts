@@ -565,10 +565,23 @@ export const createBoxBuildQuotesRepository = (db: DbClient) => ({
   listLinesByOfferIds: async (offerIds: string[]): Promise<BoxBuildQuoteLineRow[]> => {
     // An empty IN list is an invalid query, and there is nothing to read anyway.
     if (offerIds.length === 0) return [];
+    /*
+     * ORDERED, and the PO/PI document depends on it.
+     *
+     * The printed sheet groups box build's sub-lines under a heading per `line_kind`, and it does
+     * that by comparing each row against the one before rather than grouping first — which is
+     * only correct if the rows arrive together. Without an `order by`, Postgres owes no order at
+     * all: it happened to return them grouped, and could stop doing so after an update or a plan
+     * change. The headings would then repeat mid-table.
+     *
+     * It also keeps a re-render stable. Line order feeds `hashDocumentModel`, so a shuffle marks
+     * every stored PDF stale and regenerates it for no reason.
+     */
     return db.orm
       .select()
       .from(boxbuildQuoteLines)
-      .where(inArray(boxbuildQuoteLines.offerId, offerIds));
+      .where(inArray(boxbuildQuoteLines.offerId, offerIds))
+      .orderBy(asc(boxbuildQuoteLines.offerId), asc(boxbuildQuoteLines.lineKind));
   },
 
   /** The org's forwarded pick on this project, if any — at most one per (project, org). */

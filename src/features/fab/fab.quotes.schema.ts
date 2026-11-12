@@ -1,5 +1,6 @@
 import { CURRENCIES, FAB_QUOTE_SOURCES } from '../../shared/constants/constants.js';
 import { moneyInputSchema, moneySchema } from '../../shared/helpers/money.js';
+import { taxCodeField } from '../../shared/helpers/tax-code.js';
 import { z } from '../../shared/zod.js';
 
 /**
@@ -75,7 +76,7 @@ export const fabCostLineInputSchema = z
     /* Markup on the LANDED cost in bps (1500 = 15%), per line. Floor only: 100% markup is
      * ordinary, a negative markup is a discount this schema does not model. */
     marginBps: z.number().int().min(0).max(1_000_000).default(0),
-    taxCode: z.string().trim().min(1).max(16).nullable().default(null),
+    taxCode: taxCodeField.nullable().default(null),
     amortization: z.boolean().default(false),
     description: z.string().trim().max(500).optional(),
   })
@@ -260,8 +261,8 @@ export const customerFabCostLineSchema = z
 export type CustomerFabCostLine = z.infer<typeof customerFabCostLineSchema>;
 
 /**
- * A forwarded quote as the CUSTOMER sees it: the quoting ORG + `source` + the offer's price,
- * keyed by the tier-2 `selectionId` (the accept target).
+ * A forwarded quote as the CUSTOMER sees it: the quoting ORG and the offer's price, keyed by
+ * the tier-2 `selectionId` (the accept target).
  *
  * Written out field by field rather than `.omit()`-ed off the vendor shape ON PURPOSE. The omit
  * form stripped only the internal IDS, so the whole `costBreakdown` crossed with the seller's
@@ -276,9 +277,23 @@ export const customerFabForwardedQuoteSchema = z
     id: z.string().uuid(),
     selectionId: z.string().uuid(),
     projectId: z.string().uuid(),
-    // Which board house or vendor priced it. Not a secret — and the customer is entitled to
-    // know a bare board came from an external fab rather than from Elecbits' own line.
-    source: z.enum(FAB_QUOTE_SOURCES),
+    /*
+     * NO `source` HERE, and the omission is the point.
+     *
+     * It used to be published on the reasoning that a customer is entitled to know a bare board
+     * came from an external fab. Nothing ever rendered it: the only consumer was
+     * `quoteSourceLabel` in the frontend, which was never called from a screen — and which
+     * mapped 'jlcpcb' to "Priced automatically" anyway, refusing to name the supplier.
+     *
+     * Meanwhile the field is the one thing on this response that CAN name Elecbits' upstream.
+     * `mirrorForwardedOffer` forces it to 'offline_vendor' on a mirrored row for exactly that
+     * reason, which made one line in a write path the only thing standing between a stored
+     * provider name and a customer reading it — in the JSON, whatever the screen draws.
+     *
+     * So it is off the wire. Who quoted is `quotedByOrg`, which is the question the field was
+     * said to answer. The three other services already publish no `source` to a customer;
+     * sourcing goes further and does not even select it in the repository.
+     */
     quotedByOrg: z.object({ id: z.string().uuid(), name: z.string() }),
     currency: z.string(),
     costBreakdown: z.array(customerFabCostLineSchema),

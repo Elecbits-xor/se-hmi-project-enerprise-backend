@@ -1,0 +1,47 @@
+[
+  {
+    "event_type": "sourcing.project_created",
+    "fixed_emails": [
+      "elecbits16@gmail.com",
+      "vinay.solanki@elecbits.in",
+      "sudhanshu.purohit@elecbits.in",
+      "harsh@elecbits.in"
+    ]
+  },
+  {
+    "event_type": "assembly.project_created",
+    "fixed_emails": [
+      "elecbits16@gmail.com",
+      "vinay.solanki@elecbits.in",
+      "sudhanshu.purohit@elecbits.in",
+      "harsh@elecbits.in"
+    ]
+  },
+  {
+    "event_type": "fab.project_created",
+    "fixed_emails": [
+      "elecbits16@gmail.com",
+      "vinay.solanki@elecbits.in",
+      "sudhanshu.purohit@elecbits.in",
+      "harsh@elecbits.in"
+    ]
+  },
+  {
+    "event_type": "boxbuild.project_created",
+    "fixed_emails": [
+      "elecbits16@gmail.com",
+      "vinay.solanki@elecbits.in",
+      "sudhanshu.purohit@elecbits.in",
+      "harsh@elecbits.in"
+    ]
+  },
+  {
+    "event_type": "account.signed_up",
+    "fixed_emails": [
+      "elecbits16@gmail.com",
+      "vinay.solanki@elecbits.in",
+      "sudhanshu.purohit@elecbits.in",
+      "harsh@elecbits.in"
+    ]
+  }
+]

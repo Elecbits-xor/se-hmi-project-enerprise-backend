@@ -1,4 +1,5 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
+import { filedReportDownloadSchema } from '../../shared/pdf/report.schema.js';
 import { z } from '../../shared/zod.js';
 import {
   capaListResponseSchema,
@@ -84,6 +85,27 @@ export function registerCapaDocs(registry: OpenAPIRegistry): void {
       200: {
         description: 'CAPA details',
         content: { 'application/json': { schema: capaResponseSchema } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/customer/orgs/{orgId}/capas/{id}/report',
+    tags: ['Quality - Corrective and Preventive Actions (CAPA)'],
+    summary: 'Download the CAPA as a PDF',
+    description:
+      'Renders the CAPA report on the server (the same content as the detail endpoint) and ' +
+      'returns a short-lived download link. The PDF is stored and only rendered again when what ' +
+      'it says changes; once the CAPA is `closed` the stored report is frozen. `regenerated` says ' +
+      'whether this call rendered it. 503 `PDF_RENDERER_UNAVAILABLE` where PDF rendering is not ' +
+      'configured.',
+    security: [{ bearerAuth: [] }],
+    request: { params: itemParam },
+    responses: {
+      200: {
+        description: 'A link to the CAPA report PDF',
+        content: { 'application/json': { schema: filedReportDownloadSchema } },
       },
     },
   });

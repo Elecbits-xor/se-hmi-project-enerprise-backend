@@ -6,12 +6,22 @@ import type {
   QualityState,
   StockTransactionKind,
 } from '../../shared/constants/constants.js';
+import type { FiledReportDownload } from '../../shared/pdf/report.schema.js';
+import type { DocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { GENERATED_DOCUMENT_KIND_CODES } from '../document-kind/document-kind.code.js';
+import { ensureFiledPdf } from '../documents/documents.generated.js';
 import { createStockRepository } from '../stock/stock.repository.js';
 import { createStockService } from '../stock/stock.service.js';
 import { createIqcRepository } from '../iqc/iqc.repository.js';
 import { createIqcService } from '../iqc/iqc.service.js';
 import { toEligibleIqcTaskDto, toNcrDto, toNcrMaterialOutcome } from './ncr.dto.js';
 import { createNcrRepository } from './ncr.repository.js';
+import {
+  buildNcrReport,
+  NCR_REPORT_TEMPLATE_VERSION,
+  ncrReportFilename,
+} from './ncr.report.js';
+import { renderNcrReportHtml } from './ncr.report.html.js';
 import type { IqcTaskForNcr, NcrRepository } from './ncr.repository.js';
 import type {
   ApproveDispositionInput,
@@ -142,10 +152,13 @@ const INSPECTION_NOT_SUBMITTED = new Set([
 export const createNcrService = ({
   repo,
   db,
+  documentKinds,
   log,
 }: {
   repo: NcrRepository;
   db: DbClient;
+  // Resolves the kind the generated report is filed under, beside the org's other documents.
+  documentKinds: DocumentKindRepository;
   log?: Logger;
 }) => {
   const getDefaultDueDate = (): string => {
@@ -199,10 +212,12 @@ export const createNcrService = ({
    * that named a different lot than the one that failed would be untraceable back to the material
    * it holds. Severity and deficiency accept an override, defaulting to what the inspection implies.
    */
+  // `_membershipId` names who acted; only the notification wrapper reads it (by position).
   const createNcr = async (
     orgId: string,
     input: CreateNcrInput,
     userName: string,
+    _membershipId?: string,
   ): Promise<NcrResponse> => {
     const task = await resolveFailedTask(orgId, input.iqcTaskId);
     const draft = draftNcrFromTask(task);
@@ -217,6 +232,8 @@ export const createNcrService = ({
       mpn: task.mpn ?? null,
       vendorName: task.vendorName ?? null,
       iqcTaskId: task.id,
+      affectedQty: task.failedQty,
+      projectId: task.projectId,
       severity: input.severity ?? draft.severity,
       description: input.description?.trim() || draft.description,
       dueDate: input.dueDate ?? getDefaultDueDate(),
@@ -224,7 +241,9 @@ export const createNcrService = ({
       issuedByName: userName,
     });
 
-    return toNcrDto({ ...row, iqcTaskNumber: task.taskNumber });
+    // Read back so the response carries the project's name and kind, not just its id.
+    const created = await repo.findNcrById(orgId, row.id);
+    return toNcrDto(created!);
   };
 
   /** The one-click path from the IQC bench: same rules, no body, nothing to override. */
@@ -232,7 +251,8 @@ export const createNcrService = ({
     orgId: string,
     iqcTaskId: string,
     userName: string,
-  ): Promise<NcrResponse> => createNcr(orgId, { iqcTaskId }, userName);
+    membershipId?: string,
+  ): Promise<NcrResponse> => createNcr(orgId, { iqcTaskId }, userName, membershipId);
 
   const listEligibleIqcTasks = async (
     orgId: string,
@@ -295,7 +315,7 @@ export const createNcrService = ({
     }
 
     const updated = await repo.updateNcr(orgId, id, patch);
-    return toNcrDto({ ...updated!, iqcTaskNumber: existing.iqcTaskNumber });
+    return toNcrDto({ ...existing, ...updated! });
   };
 
   const approveDisposition = async (
@@ -303,6 +323,7 @@ export const createNcrService = ({
     id: string,
     input: ApproveDispositionInput,
     userName: string,
+    _membershipId?: string,
   ): Promise<NcrResponse> => {
     const existing = await repo.findNcrById(orgId, id);
     if (!existing) {
@@ -323,7 +344,7 @@ export const createNcrService = ({
       status: 'disposition_approved',
     });
 
-    return toNcrDto({ ...updated!, iqcTaskNumber: existing.iqcTaskNumber });
+    return toNcrDto({ ...existing, ...updated! });
   };
 
   const closeNcr = async (
@@ -636,10 +657,48 @@ export const createNcrService = ({
     });
 
     return toNcrDto({
+      ...existing,
       ...updated.closed!,
-      iqcTaskNumber: existing.iqcTaskNumber,
       materialOutcome: updated.outcome,
     });
+  };
+
+  /**
+   * The NCR as a PDF, rendered on the server and kept in S3 — the PO/PI rule: rendered again only
+   * when what the report says changes, and frozen once the NCR is closed, because a closed NCR's
+   * report is the record. Built from the same read as the detail endpoint, so the PDF and the
+   * screen cannot disagree.
+   *
+   * Filed in `documents` like the PO and PI, under the customer face (the only tree NCR is
+   * mounted on), and in the project's file room when the NCR's project is the org's own. A
+   * free-issue project belongs to the org that sent the material, so the report is not put there.
+   */
+  const getNcrReport = async (
+    orgId: string,
+    id: string,
+    membershipId: string,
+  ): Promise<FiledReportDownload> => {
+    const ncr = await getNcr(orgId, id);
+    const orgName = (await repo.findOrgName(orgId)) ?? '';
+    const report = buildNcrReport(ncr, orgName);
+    return ensureFiledPdf(
+      { db, documentKinds },
+      {
+        owner: { orgId, portalType: 'customer', membershipId },
+        kindCode: GENERATED_DOCUMENT_KIND_CODES.ncrReport,
+        share: ncr.project?.isOwn
+          ? { projectId: ncr.project.id, note: 'Generated from the NCR' }
+          : null,
+        key: `ncr-reports/${orgId}/${id}.pdf`,
+        model: report,
+        templateVersion: NCR_REPORT_TEMPLATE_VERSION,
+        frozen: ncr.status === 'closed',
+        filename: ncrReportFilename(ncr),
+        renderHtml: () => renderNcrReportHtml(report, new Date()),
+        log,
+        logContext: { orgId, ncrId: id, document: 'ncr_report' },
+      },
+    );
   };
 
   return {
@@ -647,6 +706,7 @@ export const createNcrService = ({
     createNcrFromIqc,
     listEligibleIqcTasks,
     getNcr,
+    getNcrReport,
     listNcrs,
     getNcrSummary,
     updateNcr,

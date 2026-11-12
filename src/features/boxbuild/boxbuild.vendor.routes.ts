@@ -155,7 +155,7 @@ vendorBoxbuildRoutes.post(
 // `:offerId` routes so "selection" can never be matched as an offer id.
 vendorBoxbuildRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   validateBody(setBoxBuildForwardedOfferSchema),
   boxbuildQuotesController.setForwardedOfferAsVendor,
 );
@@ -210,7 +210,7 @@ vendorBoxbuildRoutes.get(
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/costing-sheets/client-quote/send',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   validateBody(sendClientQuoteSchema),
   boxbuildCostingController.sendClientQuote,
 );
@@ -295,14 +295,14 @@ vendorBoxbuildRoutes.delete(
 // The body is optional: `{ expectedRevision }` names the revision the owner reviewed.
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/assembly-sop/issue',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   validateBody(issueAssemblySopSchema),
   boxbuildSopController.issueSop,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/assembly-sop/withdraw',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   boxbuildSopController.withdrawSop,
 );
 
@@ -351,14 +351,14 @@ vendorBoxbuildRoutes.post(
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/client-quote/publish',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   validateBody(clientQuoteRevisionSchema),
   boxbuildClientQuoteController.publishQuote,
 );
 
 vendorBoxbuildRoutes.post(
   '/projects/:projectId/client-quote/withdraw',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   boxbuildClientQuoteController.withdrawQuote,
 );
 

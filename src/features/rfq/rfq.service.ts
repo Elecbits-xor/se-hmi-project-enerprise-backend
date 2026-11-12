@@ -1,13 +1,12 @@
 import createError from 'http-errors';
 import { logger } from '../../config/logger.js';
-import type {
-  ProjectType,
-  RfqRecipientStatus,
+import {
+  DEFAULT_RFQ_RECIPIENT_SLUGS,
+  type ProjectType,
+  type RfqRecipientStatus,
 } from '../../shared/constants/constants.js';
-import { sendEmail } from '../../shared/email.js';
-import type { RfqRecipientWithOrgRow, RfqRepository } from './rfq.repository.js';
 import { toRfqInboxItem, toRfqRecipient } from './rfq.dto.js';
-import { rfqReceivedEmail, rfqSentEmail } from './rfq.emails.js';
+import type { RfqRepository } from './rfq.repository.js';
 import type {
   RfqInbox,
   RfqInboxQuery,
@@ -28,11 +27,11 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
    * Share a project's RFQ with one or more of the caller's vendors. All-or-nothing: every target
    * must be an ELIGIBLE vendor (active relationship AND platform-verified KYC) and NOT already a
    * recipient of this project — otherwise the whole call is rejected, so a partial share never
-   * happens. Returns the project's full recipient set. Emails the sender, their org's owner and
-   * each invited vendor's owner (best-effort — see `notifyRfqSent`).
+   * happens. Returns the project's full recipient set. The share is announced to each invited
+   * vendor by the `rfq.sent` notification (in-app and email), emitted from the controller.
    *
    * `membershipId` is null for the automatic share elecbits makes when it sources a project,
-   * which no person sent — so there is no sender to notify on that path.
+   * which no person sent — that path is not announced.
    */
   const sendRfq = async (
     ctx: { orgId: string; membershipId: string | null },
@@ -95,98 +94,53 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
     );
 
     const rows = await repo.listRecipientsByProject(ctx.orgId, projectId);
-    // Only a person's share is announced. `membershipId` is null for the automatic share
-    // elecbits makes when it sources fabrication or assembly, and there is nobody to tell:
-    // no human sent it, and the sourcing vendor is priced by API or rate card within the
-    // same request. Mailing on every project create would be noise, which is the same call
-    // `notifyRfqSent` already documents for the automatic shares that never reach here.
-    if (ctx.membershipId) {
-      await notifyRfqSent(
-        { orgId: ctx.orgId, membershipId: ctx.membershipId },
-        projectId,
-        ids,
-        rows,
-      );
-    }
     return { recipients: rows.map(toRfqRecipient) };
   };
 
   /**
-   * Email an RFQ share: the sender and their org's owner get a record of what went to whom; each
-   * newly invited vendor org's owner is told a customer wants a quote.
-   *
-   * Best-effort, like the partner-invite mail: the share is already written, so a lookup or SES
-   * failure is logged and swallowed rather than failing a request whose real work succeeded.
-   * Only this explicit customer send emails — the automatic shares on project create do not.
+   * Withdraw a project's RFQ from one vendor, while that vendor has not quoted yet. Returns the
+   * project's recipient set as it now stands, as a send does.
    */
-  const notifyRfqSent = async (
+  const unsendRfq = async (
     ctx: { orgId: string; membershipId: string },
     projectId: string,
-    vendorOrgIds: string[],
-    rows: RfqRecipientWithOrgRow[],
-  ): Promise<void> => {
-    try {
-      const [projectName, customerName, sender, customerOwners, vendorOwners] =
-        await Promise.all([
-          repo.findProjectName(projectId),
-          repo.findOrgName(ctx.orgId),
-          repo.findMemberContact(ctx.membershipId),
-          repo.findOwnerContacts([ctx.orgId], 'customer'),
-          repo.findOwnerContacts(vendorOrgIds, 'vendor'),
-        ]);
-      const project = projectName ?? 'Untitled project';
-      const customer = customerName ?? 'A customer';
-      const invited = new Set(vendorOrgIds);
-      const vendorNames = rows
-        .filter((r) => invited.has(r.vendorOrgId))
-        .map((r) => r.vendorName);
+    vendorOrgId: string,
+  ): Promise<RfqRecipientList> => {
+    // The project must be the caller's — a cross-org id is a 404, as on send.
+    const project = await repo.findProject(ctx.orgId, projectId);
+    if (!project) throw createError(404, 'Project not found');
 
-      // The sender is often the owner too — one mail per address, not two.
-      const customerEmails = [
-        ...new Map(
-          [sender?.email, ...customerOwners.map((o) => o.email)]
-            .filter((e): e is string => !!e)
-            .map((e) => [e.toLowerCase(), e]),
-        ).values(),
-      ];
-      const senderName = sender?.fullName || sender?.email || customer;
-
-      const messages = [
-        ...customerEmails.map((to) =>
-          rfqSentEmail(to, { senderName, projectName: project, vendorNames }),
-        ),
-        ...vendorOwners.map((o) =>
-          rfqReceivedEmail(o.email, { customerName: customer, projectName: project }),
-        ),
-      ];
-      const results = await Promise.allSettled(messages.map((m) => sendEmail(m)));
-      results.forEach((r, i) => {
-        if (r.status === 'rejected') {
-          logger.warn(
-            { err: r.reason, projectId, to: messages[i].to },
-            'rfq notification email failed',
-          );
-        }
+    const result = await repo.removeRecipient({
+      orgId: ctx.orgId,
+      projectId,
+      vendorOrgId,
+      defaultSlugs: DEFAULT_RFQ_RECIPIENT_SLUGS,
+    });
+    if (result.outcome === 'not_found') {
+      throw createError(404, "This project's RFQ was not sent to this vendor", {
+        code: 'RFQ_NOT_SHARED',
       });
-
-      // A vendor org with no active owner gets no mail — worth seeing, since nobody there knows.
-      const notifiedVendors = new Set(vendorOwners.map((o) => o.orgId));
-      const unnotifiedVendorOrgIds = vendorOrgIds.filter(
-        (id) => !notifiedVendors.has(id),
-      );
-      logger.info(
-        {
-          projectId,
-          orgId: ctx.orgId,
-          sent: results.filter((r) => r.status === 'fulfilled').length,
-          failed: results.filter((r) => r.status === 'rejected').length,
-          ...(unnotifiedVendorOrgIds.length > 0 && { unnotifiedVendorOrgIds }),
-        },
-        'rfq notification emails dispatched',
-      );
-    } catch (err) {
-      logger.warn({ err, projectId, orgId: ctx.orgId }, 'rfq notification lookup failed');
     }
+    if (result.outcome === 'default_recipient') {
+      throw createError(409, 'The RFQ cannot be withdrawn from a default vendor', {
+        code: 'RFQ_DEFAULT_RECIPIENT',
+      });
+    }
+    if (result.outcome === 'not_pending') {
+      throw createError(
+        409,
+        'The RFQ can only be withdrawn before the vendor has submitted a quote',
+        { code: 'RFQ_NOT_PENDING', status: result.status },
+      );
+    }
+
+    logger.info(
+      { projectId, orgId: ctx.orgId, vendorOrgId, revokedShares: result.revokedShares },
+      'rfq withdrawn from vendor',
+    );
+
+    const rows = await repo.listRecipientsByProject(ctx.orgId, projectId);
+    return { recipients: rows.map(toRfqRecipient) };
   };
 
   /** The project's RFQ recipient set (customer-scoped) — who it's been shared with and where
@@ -315,6 +269,7 @@ export const createRfqService = (deps: { repo: RfqRepository }) => {
 
   return {
     sendRfq,
+    unsendRfq,
     listRecipients,
     resolveInvitedVendor,
     resolveSharedVendorRead,

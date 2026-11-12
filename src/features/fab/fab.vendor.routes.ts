@@ -52,7 +52,7 @@ vendorFabRoutes.post(
 // null` un-forwards. Registered BEFORE /quotes/:offerId so the literal isn't captured.
 vendorFabRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.FAB_QUOTE.FORWARD, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.FAB_QUOTE.FORWARD),
   validateBody(setFabForwardedOfferSchema),
   fabQuotesController.setForwardedOfferAsVendor,
 );

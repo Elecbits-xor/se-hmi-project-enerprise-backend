@@ -123,6 +123,11 @@ export const renderHtmlToPdf = async (html: string): Promise<Buffer> => {
   try {
     page.setDefaultTimeout(env.pdf.timeoutMs);
     await page.setContent(html, { waitUntil: 'load', timeout: env.pdf.timeoutMs });
+    // Embedded `@font-face` fonts can still be decoding when `load` fires. Printing then would set
+    // the text in a fallback font, and a template that measures its own layout (the GRN label's
+    // fit-to-sticker) would measure the wrong one. A string, because this code is not compiled
+    // with the DOM types.
+    await page.evaluate('document.fonts.ready.then(() => true)');
     const pdf = await page.pdf({
       format: 'A4',
       printBackground: true,

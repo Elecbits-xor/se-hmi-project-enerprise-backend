@@ -41,3 +41,19 @@ export const toStoredAddress = (
     contactPhone: address.phone ?? null,
   };
 };
+
+/**
+ * A weight on its way INTO the database: a `numeric` column takes a string, not a number.
+ *
+ * `numeric(12,3)` has no exact double, and the pg driver binds a JS number by stringifying it —
+ * so a weight that arrived as 12.345 is already at the mercy of the float that carried it.
+ * Converting here, at the one boundary that writes it, keeps every write site honest and is the
+ * exact inverse of the DTO's `toWeightKg`.
+ *
+ * Null stays null (the column is nullable, and "not weighed" is a real state); undefined stays
+ * undefined, because the repositories tell "not mentioned" from "cleared" by that difference.
+ */
+export const toWeightParam = (
+  weight: number | null | undefined,
+): string | null | undefined =>
+  weight === undefined || weight === null ? weight : String(weight);

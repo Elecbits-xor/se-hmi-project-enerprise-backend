@@ -5,7 +5,6 @@ import { validateBody } from '../../middleware/validateBody.js';
 import { permissionsController } from './permissions.controller.js';
 import {
   accessSelectionSchema,
-  assignFromGroupSchema,
   createPermissionGroupSchema,
   updatePermissionGroupSchema,
 } from './permissions.schema.js';
@@ -16,11 +15,12 @@ import {
  *   GET /hierarchy  -> 200 PermissionHierarchy   (the tree an owner picks from)
  *   GET /me         -> 200 MyPermissions         (what the caller themselves may do)
  *
- * Deliberately open to ANY member of the org, not just owners. `/me` is what the client's
- * `useCan` reads on every page, and the tree is what lets the UI say which permission a
- * member is missing instead of showing a bare 403 — neither discloses anything a member
- * can't already infer from the buttons they have. The face is bound by `loadMembership`,
- * so a member only ever sees their own portal's catalogue.
+ * Deliberately open to ANY member of the org, not just owners. The tree is what lets the UI
+ * say which permission a member is missing instead of showing a bare 403 — it discloses
+ * nothing a member can't already infer from the buttons they have. `/me` is what the client's
+ * `useMyPermissions` reads to decide what a member may do on screens such as the box build
+ * client quote feedback and the Xoro switch. The face is bound by `loadMembership`, so a member
+ * only ever sees their own portal's catalogue.
  *
  * `mergeParams` so `:orgId` reaches `loadMembership`.
  */
@@ -37,7 +37,6 @@ permissionsRoutes.get('/me', permissionsController.me);
  *
  *   GET /:membershipId/access                  -> 200 MemberAccess  (what was ticked)
  *   PUT /:membershipId/access   { groupIds, permissionIds }  -> 200 MemberAccess
- *   POST /:membershipId/access/from-group   { groupId }   -> 200 MemberAccess
  *
  * Owner-only: handing out access is the owner's job.
  *
@@ -66,45 +65,12 @@ memberAccessRoutes.put(
   validateBody(accessSelectionSchema),
   permissionsController.replaceMemberAccess,
 );
-// Apply a role template: access becomes `{ groupIds: [groupId] }` and the role label becomes
-// the template's name, in one write. `PUT .../access` with the same id grants the same access
-// but leaves the label alone.
-memberAccessRoutes.post(
-  '/:membershipId/access/from-group',
-  authenticate,
-  loadMembership,
-  requireOwner,
-  validateBody(assignFromGroupSchema),
-  permissionsController.assignFromGroup,
-);
-
-/**
- * The role names in use on this (org, face), mounted at /api/v1/{portal}/orgs/:orgId/roles.
- *
- *   GET / -> 200 RoleNames
- *
- * Its own router rather than a path under `/permissions` because a role name is not a
- * permission — it is a free-text label, and this list exists only so the invite dialog can
- * suggest names an owner already uses instead of accumulating near-duplicates. Owner-only,
- * matching the invite flow that consumes it; `owner` itself is excluded by the service.
- */
-export const roleNamesRoutes = Router({ mergeParams: true });
-
-roleNamesRoutes.get(
-  '/',
-  authenticate,
-  loadMembership,
-  requireOwner,
-  permissionsController.roleNames,
-);
-
 /**
  * Role templates — this org's custom permission groups — mounted at
  * /api/v1/{portal}/orgs/:orgId/permission-groups.
  *
  *   GET    /           -> 200 PermissionGroupList
  *   POST   /           { name, description?, groupIds, permissionIds }  -> 201 PermissionGroup
- *   GET    /:groupId   -> 200 PermissionGroup
  *   PATCH  /:groupId   { name?, description?, groupIds?, permissionIds? } -> 200 PermissionGroup
  *   DELETE /:groupId   -> 204, or 409 ROLE_TEMPLATE_IN_USE while anyone holds it
  *
@@ -125,7 +91,6 @@ permissionGroupsRoutes.post(
   validateBody(createPermissionGroupSchema),
   permissionsController.createGroup,
 );
-permissionGroupsRoutes.get('/:groupId', permissionsController.getGroup);
 permissionGroupsRoutes.patch(
   '/:groupId',
   validateBody(updatePermissionGroupSchema),

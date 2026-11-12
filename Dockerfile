@@ -31,7 +31,11 @@ WORKDIR /app
 # downloaded once.
 #
 # The font packages are not optional: without them Chromium renders tofu for anything outside
-# its built-in set, and the rupee sign on every INR purchase order is the first casualty.
+# its built-in set, and the rupee sign on an INR purchase order is the first casualty.
+#
+# They stay required even once a document embeds its own web fonts. An embedded face covers the
+# subset it ships — Latin, in practice — so any glyph outside it still comes from the system,
+# and ₹ is outside it. "The fonts are in package.json now" is not a reason to drop these.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       chromium \

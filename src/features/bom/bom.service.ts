@@ -3,10 +3,10 @@ import { normalizeMpn } from '../../shared/helpers/helpers.js';
 import { presignGetUrl } from '../../shared/s3.js';
 import { toBomFile, toUploadedBomFile } from './bom.dto.js';
 import type { BomRepository } from './bom.repository.js';
-import type { UpdateBomInput } from './bom.schema.js';
+import type { BomRow } from './bom.schema.js';
 import type { BomFile, UploadedBomFile } from './bom.types.js';
 
-type BomLine = UpdateBomInput['updatedBom'][number];
+type BomLine = BomRow;
 
 /**
  * Merge duplicate MPNs (case-insensitive) in the client's edited BOM: sum
@@ -15,14 +15,15 @@ type BomLine = UpdateBomInput['updatedBom'][number];
  * Runs before `updated_bom` is persisted, so everything downstream (enqueue ->
  * bom_line_items -> quotations) is deduped from a single source of truth.
  */
-interface MergeResult {
+export interface MergeResult {
   merged: BomLine[];
   // Only the MPNs that actually collapsed, with their original rows — so the UI
   // can show what was merged.
   mergedSourceRows: { mpn: string; originalRows: BomLine[] }[];
 }
 
-const mergeDuplicateMpns = (rows: BomLine[]): MergeResult => {
+// Exported for the BOM edit, which saves a project's files itself and must merge them the same way.
+export const mergeDuplicateMpns = (rows: BomLine[]): MergeResult => {
   const byMpn = new Map<string, { merged: BomLine; originals: BomLine[] }>();
   for (const [index, row] of rows.entries()) {
     // `mpn` is optional now: a consumables row has none, and an absent key and a cleared cell
@@ -105,7 +106,7 @@ export const createBomService = (deps: { repo: BomRepository }) => {
   const updateBom = async (
     orgId: string,
     id: string,
-    updatedBom: UpdateBomInput['updatedBom'],
+    updatedBom: BomRow[],
   ): Promise<BomFile> => {
     const { merged, mergedSourceRows } = mergeDuplicateMpns(updatedBom);
     const record = await repo.updateUpdatedBom(orgId, id, merged, mergedSourceRows);

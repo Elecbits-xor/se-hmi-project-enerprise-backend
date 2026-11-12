@@ -2,6 +2,8 @@ import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import { errorResponse, jsonBody, jsonResponse } from '../../docs/helpers.js';
 import { z } from '../../shared/zod.js';
 import {
+  checkoutPreviewResponseSchema,
+  checkoutPreviewSchema,
   checkoutResponseSchema,
   checkoutSchema,
   payInstallmentSchema,
@@ -21,24 +23,38 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
       'Start a checkout (create the order + the provider order for the first part)',
     description:
       'Freezes the accepted quote into an order and opens the first payment.\n\n' +
-      '**The order is billed in INR.** Every service converts its accepted quote from the ' +
-      'vendor’s own currency on the stored rate of the day, and that rate, its date and its ' +
-      'source are recorded on each order line so the charge can be explained later. Five ' +
-      'refusals guard the conversion, because each alternative is a wrong amount billed ' +
-      'silently:\n\n' +
+      '**The order is billed in the currency it was quoted in.** It used to be billed in INR ' +
+      'whatever the quote said, converted on the stored rate of the day — so a `$2,934` quote ' +
+      'was charged as its rupee equivalent, and a split could not be composed because the ' +
+      'client was dividing a total that did not exist. The settlement currency is now derived ' +
+      'from the basket, and the rate applied, its date and its source are still recorded on ' +
+      'every order line (an identity rate, while an order settles where it was quoted) so the ' +
+      'charge can be explained later.\n\n' +
+      'The refusals below guard that derivation, because each alternative is a wrong amount ' +
+      'billed silently:\n\n' +
       '- `422 OFFER_CURRENCY_MISSING` — an offer carries no currency, so there is nothing to ' +
       'convert from. Previously assumed USD, which billed an unmarked rupee price at ~95x.\n' +
-      '- `409 CHECKOUT_CURRENCY_MIXED` — the basket mixes currencies. A vendor quotes a project ' +
-      'in one currency and the PO/PI refuses to total a mixture, so billing one would state a ' +
-      'number the signed document does not.\n' +
+      '- `422 CHECKOUT_CURRENCY_MISSING` — the basket has billable lines and nothing saying ' +
+      'what they are priced in. Distinct from `CHECKOUT_EMPTY`, which is a basket with nothing ' +
+      'in it: this one has lines nobody can put a price on, and answering it with the other ' +
+      'would send a caller hunting for a missing item that is sitting right there. There is no ' +
+      'fallback currency by design — defaulting would bill real lines in a currency no quote ' +
+      'states.\n' +
+      '- `409 CHECKOUT_CURRENCY_MIXED` — the basket mixes currencies, within one service or ' +
+      'across segments. An order records one currency and one total; summing a mixture into ' +
+      'them would bill a number no quote states. Converting instead is not the fallback: every ' +
+      'stored rate runs to INR, so the only mixture that could be settled is one that happens ' +
+      'to include rupees.\n' +
       '- `422 CURRENCY_NOT_SUPPORTED` — the quote is priced in a currency this platform cannot ' +
       'bill (only `INR` and `USD` today). Reachable where a provider quotes in its own ' +
       'currency.\n' +
       '- `422 FX_RATE_MISSING` — no rate is stored for that currency yet (see ' +
-      '`GET /api/v1/fx/rates`).\n' +
+      '`GET /api/v1/fx/rates`). Unreachable while an order settles in the currency it was ' +
+      'quoted in, since that conversion is an identity and reads no rate at all; it is part of ' +
+      'the contract because settling elsewhere is one argument away.\n' +
       '- `422 FX_RATE_STALE` — the newest stored rate is more than three days old, so the ' +
       'nightly refresh has stopped. A screen may show an old rate and label it; an invoice may ' +
-      'not.\n' +
+      'not. Unreachable today for the same reason as above.\n' +
       '- `422 OFFER_LINE_UNIDENTIFIED` — a sourcing offer resolves to no part at all, neither ' +
       'through the catalogue nor through the BOM line it was quoted against. It used to bill as ' +
       '“Component”, which reached the invoice and the goods-in receipt naming nothing.',
@@ -59,8 +75,61 @@ export const registerPaymentDocs = (registry: OpenAPIRegistry): void => {
         'A referenced offer is no longer purchasable, or the basket mixes currencies',
       ),
       422: errorResponse(
-        'An offer has no currency or an unsupported one, the FX rate is missing or too old to ' +
-          'bill on, or the quote does not add up',
+        'An offer or the basket has no currency, or an unsupported one, the FX rate is missing ' +
+          'or too old to bill on, or the quote does not add up',
+      ),
+      503: errorResponse('Payments are not configured'),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/customer/orgs/{orgId}/payments/checkout/preview',
+    tags: ['Payments'],
+    summary: 'Price a checkout without creating one',
+    description:
+      'What the basket above would be charged, creating nothing — no order, no reservation, ' +
+      'no side effects.\n\n' +
+      'It exists so a client can compose an installment schedule against the figure that will ' +
+      'actually be billed rather than the one its quote happens to show. The parts of a split ' +
+      'must sum **exactly** to the order total or `POST /checkout` is a `400 ' +
+      'CHECKOUT_INSTALLMENTS_MISMATCH`, and that total is the server’s own — re-derived from ' +
+      'the stored offers. It runs the very same derivation the checkout runs, so the two ' +
+      'cannot disagree by construction.\n\n' +
+      '`200` rather than `201`: nothing is created. A POST all the same, because the basket is ' +
+      'a body — the segments and their payloads — not something that fits in a query string.\n\n' +
+      '**It does not run the PO/PI gate.** This answers “how much”, and a buyer reading a ' +
+      'schedule has not asked to be told their handshake is incomplete — `POST /checkout` ' +
+      'refuses that on its own, naming the step still outstanding. The one thing this does ' +
+      'reject is an empty basket, because there is no honest total for one.\n\n' +
+      'All amounts are integer minor units of `currency`, which is the ORDER’s currency — the ' +
+      'one it was quoted in. `minInstallmentAmount` and `maxInstallments` ride along so a ' +
+      'client keeps no copy of the provider’s floor or of this endpoint’s own cap: they are ' +
+      'facts about THIS basket, so a small order honestly reports that it cannot be divided ' +
+      'and a large one is never offered a split the checkout would then refuse.\n\n' +
+      'The currency refusals are the checkout’s, and reach this endpoint unchanged — the ' +
+      'contributors that raise them are the same ones.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ orgId: z.string().uuid() }),
+      body: jsonBody(checkoutPreviewSchema),
+    },
+    responses: {
+      200: jsonResponse(
+        'What this basket would be charged',
+        checkoutPreviewResponseSchema,
+      ),
+      400: errorResponse('Invalid request, or the basket has no billable items'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of the org'),
+      404: errorResponse('Project not found, or a referenced item does not exist'),
+      409: errorResponse(
+        'A referenced offer is no longer purchasable, or the basket mixes currencies',
+      ),
+      422: errorResponse(
+        'An offer or the basket has no currency, or an unsupported one, the FX rate is missing ' +
+          'or too old to bill on, or the quote does not add up',
       ),
       503: errorResponse('Payments are not configured'),
       default: errorResponse('Unexpected error'),

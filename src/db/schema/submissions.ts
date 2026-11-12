@@ -1,14 +1,18 @@
 import { index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { DEFAULT_SUBMISSION_STATUS } from '../../shared/constants/constants.js';
-import { submissionKind, submissionStatus } from './enums.js';
+import { portalType, submissionStatus } from './enums.js';
 import { memberships, organizations } from './identity.js';
 
 /**
- * submissions — a single polymorphic table for user-submitted messages of any kind. `kind`
- * discriminates (consult today, feedback later); the queryable facts (`kind`, `category`,
- * `status`) are columns, and anything kind-specific rides in `metadata` — so a new kind never
- * needs a schema change. The "consult" section ("Looking for something else?") writes a
- * `consult` row with the chosen `category` and the typed `message`.
+ * submissions — feedback a member sends the Elecbits team from inside the app.
+ *
+ * One kind only. It used to carry `kind` (consult or feedback) and a consult `category`; consults
+ * were retired, so both went and every row is feedback. Anything beyond the message (the rating)
+ * rides in `metadata`.
+ *
+ * `portal_type` is the face the member wrote from, read off the membership that answered the
+ * request — never sent by the client. The admin console writes through the customer tree, so its
+ * feedback reads as `customer`.
  */
 export const submissions = pgTable(
   'submissions',
@@ -21,21 +25,16 @@ export const submissions = pgTable(
       () => memberships.id,
       { onDelete: 'set null' },
     ),
-    kind: submissionKind('kind').notNull(), // consult | feedback
-    // Consult: the chosen category slug (procurement, dfma, …). Null for kinds that don't
-    // categorize. Plain text, not a DB enum — the set is per-kind and Zod-validated.
-    category: text('category'),
-    message: text('message').notNull(), // the typed query / feedback body
-    metadata: jsonb('metadata'), // kind-specific extras (feedback rating, page context, …)
+    // No default: every row states the face it was written from (migration 0194 labelled the rows
+    // that predate the column, all of which came through the customer tree).
+    portalType: portalType('portal_type').notNull(),
+    message: text('message').notNull(), // the feedback body
+    metadata: jsonb('metadata'), // extras beside the message (the rating)
     status: submissionStatus('status').notNull().default(DEFAULT_SUBMISSION_STATUS),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    index('idx_submissions_org').on(t.orgId),
-    // The triage view lists an org's submissions by kind (all consults, all feedback).
-    index('idx_submissions_org_kind').on(t.orgId, t.kind),
-  ],
+  (t) => [index('idx_submissions_org').on(t.orgId)],
 );
 
 export type SubmissionRow = typeof submissions.$inferSelect;

@@ -1,6 +1,7 @@
 import type { DbClient } from '../../db/client.js';
 import { logger } from '../../config/logger.js';
 import type {
+  BomType,
   MaterialKind,
   ServiceType,
   UnitOfMeasure,
@@ -28,7 +29,7 @@ export type DispatchedLine = {
   shipmentItemId: string;
   orderItemId: string;
   quantity: number;
-  shippedMpn: string | null;
+  shippedMpnOrName: string | null;
   manufacturer: string | null;
   /**
    * What the reel's label said at dispatch — the vendor's own lot, the MANUFACTURER's lot, and
@@ -47,6 +48,14 @@ export type DispatchReceiptInput = {
   orgId: string;
   /** The SELLER — `shipments.seller_org_id`. Its name is read and stamped onto the receipt. */
   vendorOrgId: string;
+  /**
+   * The BOM kind, for a sourcing project — null for the other three, which have no BOM.
+   *
+   * On the input rather than on each line because a shipment ships one project, so every line
+   * shares it. It decides whether a line was bought BY PART NUMBER: electrical and mechanical
+   * BOMs were, `other` was not (a material is bought by name).
+   */
+  bomType: BomType | null;
   shipmentId: string;
   /** The consignment's readable number — `SHP/2026-27/0035` — stamped onto the receipt so it can
    *  name its own consignment without a join. */
@@ -82,9 +91,10 @@ export type DispatchReceiptInput = {
 /**
  * The unit a received line is counted in.
  *
- * Checkout writes the literal `'NoS'` into `order_items.unit` on every path, and the receiving
- * enum accepts only `pcs` and `panel` — so this cannot be a copy, and copying would fail the
- * insert and roll the whole dispatch back.
+ * `order_items.uom` is a snapshot of the platform's UOM catalogue, while the receiving enum
+ * accepts only `pcs` and `panel` — so this cannot be a copy, and copying would fail the insert
+ * and roll the whole dispatch back. (It could not be one before either, when the order line held
+ * the literal `'NoS'`.)
  *
  * Everything maps to `pcs`, including fabrication. The quantity being carried across is
  * `shipment_items.quantity`, which counts the same things the order line counts — boards, not
@@ -107,9 +117,10 @@ const materialKindFor = (serviceType: ServiceType | null): MaterialKind | null =
   return null;
 };
 
-/** The vendor's shipped MPN, with a blank or whitespace-only entry treated as none at all. */
-const shippedMpnOf = (line: DispatchedLine): string | null =>
-  line.shippedMpn?.trim() || null;
+/** What the vendor declared shipped — an MPN or a product name — with a blank or
+ *  whitespace-only entry treated as none at all. */
+const shippedMpnOrNameOf = (line: DispatchedLine): string | null =>
+  line.shippedMpnOrName?.trim() || null;
 
 /**
  * Write the expected receipt for a dispatch. Returns the receipt's id, or undefined when none
@@ -161,28 +172,51 @@ export const createDispatchReceipt = async (
     repo.findOrgName(input.vendorOrgId),
     repo.findComponentsByMpn(
       input.lines.flatMap((line) => {
-        const mpn = shippedMpnOf(line);
+        const mpn = shippedMpnOrNameOf(line);
         return mpn ? [mpn] : [];
       }),
     ),
     repo.findQuotedMslByOrderItem(input.lines.map((line) => line.orderItemId)),
   ]);
 
+  /*
+   * Was this shipment's project bought by part number? Per shipment, not per line: one project
+   * ships per consignment, so the BOM kind is the same for every line in it.
+   *
+   * Per-project rather than per-line is a known imprecision — an electrical BOM may hold a
+   * consumable. The signal that would catch it is the offer's own MPN, which the order line
+   * does not carry today (`metadata.mpn` is read by `stock.shipment.ts` and written by nobody).
+   */
+  const isPartLine = input.bomType === 'electrical' || input.bomType === 'mechanical';
+
   const lines: NewDispatchInwardLine[] = input.lines.map((line) => {
-    const shippedMpn = shippedMpnOf(line);
-    const match = shippedMpn ? catalogue.get(shippedMpn) : undefined;
+    const materialKind = materialKindFor(line.serviceType);
+    const shippedMpnOrName = shippedMpnOrNameOf(line);
+    const match = shippedMpnOrName ? catalogue.get(shippedMpnOrName) : undefined;
     return {
       shipmentId: input.shipmentId,
       shipmentItemId: line.shipmentItemId,
       orderId: input.orderId,
       orderItemId: line.orderItemId,
       componentId: match?.id ?? null,
-      // Falls back to the ordered line's name when the vendor shipped no MPN — a board or a built
-      // product never has one, and a vendor may leave it blank. IQC posts accepted stock to
-      // inventory BY MPN and skips a line without one, so an empty MPN here is a delivery that
-      // passes inspection and never reaches stock. The catalogue match above still uses only a
-      // real shipped MPN, so a name can never be mistaken for a catalogue part.
-      mpn: shippedMpn ?? line.name,
+      /*
+       * ONLY A PART GETS AN MPN. The column means manufacturer part number, so nothing that is
+       * not bought by one may be written into it — and three of the four services are not.
+       *
+       * A board has no MPN: its identity is the description below, and the arrival files it in
+       * inventory by that name. An assembly or a box build ships one product named after the
+       * project, which is a name and not a part number. A sourcing project on an `other` BOM
+       * ships materials bought by name too — "Isopropyl alcohol 99%, 5 L" has none.
+       *
+       * What is left is a sourcing line on an electrical or mechanical BOM, and only then is
+       * `shipped_mpn_or_name` an MPN. Everything else carries its identity in `description`,
+       * and `inward_lines_has_identity` is satisfied by `order_item_id` regardless, so nulling
+       * this loses nothing: `iqc.repository.ts` already coalesces to the description.
+       *
+       * `componentId` above is unaffected — it matches on the shipped value directly, before
+       * this decision, so a part in an `other` BOM still links to the catalogue.
+       */
+      mpn: isPartLine ? (shippedMpnOrName ?? line.name) : null,
       manufacturer: line.manufacturer,
       // The identity a PCB or a built product arrives under, and the fallback for anything with
       // no MPN. `inward_lines_has_identity` is satisfied by `order_item_id` regardless.
@@ -215,7 +249,7 @@ export const createDispatchReceipt = async (
        * and only improves where the value comes from.
        */
       msl: quotedMsl.get(line.orderItemId) ?? match?.msl ?? null,
-      materialKind: materialKindFor(line.serviceType),
+      materialKind,
       unit: RECEIVING_UNIT,
       expectedQty: line.quantity,
     };

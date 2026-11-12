@@ -7,12 +7,12 @@ import { validateQuery } from '../../middleware/validateQuery.js';
 import { ordersController } from './orders.controller.js';
 import {
   addShipmentEventSchema,
-  attachChallanDocumentSchema,
   attachShipmentDocumentSchema,
   cancelChallanSchema,
   createShipmentSchema,
   issueChallanSchema,
   listOrdersQuerySchema,
+  shipmentLabelsQuerySchema,
   transitionShipmentSchema,
   updateShipmentSchema,
   updateShipmentTrackingSchema,
@@ -33,7 +33,7 @@ import {
  *   POST   /:orderId/shipments/:shipmentId/documents          attach an e-way bill / invoice (docs/40)
  *   DELETE /:orderId/shipments/:shipmentId/documents/:id      detach one
  *   POST   /:orderId/shipments/:shipmentId/challan            issue the delivery challan
- *   POST   /:orderId/shipments/:shipmentId/challan/document   store the rendered PDF
+ *   POST   /:orderId/shipments/:shipmentId/challan/render     draw one left without its PDF
  *   POST   /:orderId/shipments/:shipmentId/challan/cancel     void a numbered challan
  *
  * Its own file rather than the customer router mounted twice, matching documents and org-invites:
@@ -141,8 +141,9 @@ vendorOrdersRoutes.delete(
 
 /*
  * The one document we ISSUE. Three paths rather than one with an `action`, because they are three
- * different events: a number is allocated once, a file arrives once, and a void is a decision
- * somebody has to explain. The transition endpoint's shape would hide all three behind one name.
+ * different events: a number is allocated once (and its PDF drawn by the server), a challan left
+ * without its PDF is drawn again on request, and a void is a decision somebody has to explain. The
+ * transition endpoint's shape would hide all three behind one name.
  */
 vendorOrdersRoutes.post(
   '/:orderId/shipments/:shipmentId/challan',
@@ -151,11 +152,22 @@ vendorOrdersRoutes.post(
   ordersController.issueChallan,
 );
 vendorOrdersRoutes.post(
-  '/:orderId/shipments/:shipmentId/challan/document',
+  '/:orderId/shipments/:shipmentId/challan/render',
   checkPermission(PERMISSIONS.SHIPMENT.UPDATE),
-  validateBody(attachChallanDocumentSchema),
-  ordersController.attachChallanDocument,
+  ordersController.renderChallanDocument,
 );
+/*
+ * The carton stickers (docs/46). SHIPMENT.READ rather than UPDATE: printing a label reads the
+ * consignment and writes nothing a person decided — the same judgement the GRN labels are served
+ * under, where a warehouse operator who may see a receipt may print its stickers.
+ */
+vendorOrdersRoutes.get(
+  '/:orderId/shipments/:shipmentId/labels',
+  checkPermission(PERMISSIONS.SHIPMENT.VIEW),
+  validateQuery(shipmentLabelsQuerySchema),
+  ordersController.shipmentLabels,
+);
+
 vendorOrdersRoutes.post(
   '/:orderId/shipments/:shipmentId/challan/cancel',
   checkPermission(PERMISSIONS.SHIPMENT.UPDATE),

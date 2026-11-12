@@ -119,10 +119,16 @@ export const createAuthService = (deps: { repo: AuthRepository }) => {
     };
   };
 
-  /** Confirm the signup with the emailed code, then flag the email verified. */
-  const confirm = async (input: ConfirmInput): Promise<void> => {
+  /** Confirm the signup with the emailed code, then flag the email verified. Returns the
+   *  membership the user signed up as, which the signup notification is sent as. */
+  const confirm = async (
+    input: ConfirmInput,
+  ): Promise<{
+    membership: { membershipId: string; orgId: string; portalType: PortalType } | null;
+  }> => {
     await cognitoConfirmSignUp(input.email, input.code);
     await repo.markEmailVerified(input.email);
+    return { membership: (await repo.findNewestMembershipByEmail(input.email)) ?? null };
   };
 
   /** Resend the signup confirmation code to an unconfirmed user's email. */

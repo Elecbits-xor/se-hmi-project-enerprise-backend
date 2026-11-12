@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { rfqEvents } from '../notifications/emitters/rfq.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { buildProjectDetailFetchers } from '../projects/projects.detail.js';
 import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
 import { createRfqRepository } from './rfq.repository.js';
@@ -12,8 +14,11 @@ import type { RfqInboxQuery, SendRfqInput } from './rfq.schema.js';
  *  feature uses, reused here so the vendor sees exactly what the owner sees. */
 const detailFetchers = (req: Request) => buildProjectDetailFetchers(req.db);
 
-/** Composition root: build the RFQ service with a request-scoped repository. */
-const service = (req: Request) => createRfqService({ repo: createRfqRepository(req.db) });
+/** Composition root: build the RFQ service with a request-scoped repository. Wrapped here, and
+ *  only here, so a person's share announces itself while the automatic shares other features
+ *  make through their own RFQ service stay silent. */
+const service = (req: Request) =>
+  withNotifications(createRfqService({ repo: createRfqRepository(req.db) }), rfqEvents);
 
 /** The project id from the path, validated — a non-uuid is a 400, not a Postgres cast error. */
 const projectIdOf = (req: Request): string => {
@@ -49,6 +54,31 @@ export const rfqController = {
     );
 
     res.status(201).json(result);
+  },
+
+  /** Withdraw the project's RFQ from one vendor that has not quoted yet. */
+  unsendRfq: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    const projectId = projectIdOf(req);
+    const { vendorOrgId } = req.params;
+    if (!isUuid(vendorOrgId)) throw createError(400, 'Invalid vendor org id');
+
+    const result = await service(req).unsendRfq(
+      { orgId: req.membership.orgId, membershipId: req.membership.membershipId },
+      projectId,
+      vendorOrgId,
+    );
+
+    req.log.info(
+      {
+        orgId: req.membership.orgId,
+        projectId,
+        vendorOrgId,
+        membershipId: req.membership.membershipId,
+      },
+      'rfq unsent',
+    );
+    res.json(result);
   },
 
   /** The project's current RFQ recipient set. */

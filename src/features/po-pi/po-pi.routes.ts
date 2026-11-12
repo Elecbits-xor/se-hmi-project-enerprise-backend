@@ -30,7 +30,7 @@ customerPoPiRoutes.get(
 );
 customerPoPiRoutes.post(
   '/projects/:projectId',
-  checkPermission(PERMISSIONS.PO.CREATE, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PO.CREATE),
   validateBody(issuePoSchema),
   poPiController.issuePo,
 );
@@ -54,7 +54,7 @@ customerPoPiRoutes.get(
 );
 customerPoPiRoutes.post(
   '/projects/:projectId/pi-response',
-  checkPermission(PERMISSIONS.PI.RESPOND, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.PI.RESPOND),
   validateBody(piResponseSchema),
   poPiController.respondToPi,
 );

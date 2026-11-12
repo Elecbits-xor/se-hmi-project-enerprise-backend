@@ -299,7 +299,7 @@ boxbuildRoutes.get(
 // permission that accepting a quote does, owner-held unless delegated.
 boxbuildRoutes.put(
   '/projects/:projectId/client-quotes/:quoteId/feedback',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT),
   validateBody(saveClientQuoteFeedbackSchema, { maxIssues: 50 }),
   boxbuildClientQuoteController.saveFeedbackForCustomer,
 );
@@ -308,7 +308,7 @@ boxbuildRoutes.put(
 // `selectionId: null` clears it.
 boxbuildRoutes.put(
   '/projects/:projectId/quotes/selection',
-  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT, { legacyOwnerOnly: true }),
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT),
   validateBody(setBoxBuildAcceptedQuoteSchema),
   boxbuildQuotesController.setAcceptedQuoteForCustomer,
 );

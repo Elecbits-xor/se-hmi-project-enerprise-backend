@@ -13,15 +13,17 @@ import {
 import type { DemandOverviewQuery } from './stock.demand.schema.js';
 import { createStockDemandService } from './stock.demand.service.js';
 import { createStockRepository } from './stock.repository.js';
+import { createStockReservationRepository } from './stock.reservation.repository.js';
 
 /**
- * Composition root: both repositories over the request-scoped DB, gated by the RFQ service, and
- * box build BOMs read back from storage.
+ * Composition root: the demand, stock and reservation repositories over the request-scoped DB,
+ * gated by the RFQ service, and box build BOMs read back from storage.
  */
 const service = (req: Request) =>
   createStockDemandService({
     demandRepo: createStockDemandRepository(req.db),
     stockRepo: createStockRepository(req.db),
+    reservationRepo: createStockReservationRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
     readBomFile: createBomFileReader({ fetchObject: getObjectBuffer, log: req.log }),
   });
@@ -43,7 +45,7 @@ const projectIdOf = (req: Request): string => {
   return projectId;
 };
 
-/** Read one project's demand and answer with it. Shared by both trees; only the scope differs. */
+/** Read one shared project's demand and answer with it. */
 const sendProjectDemand = async (req: Request, res: Response, scope: DemandScope) => {
   const projectId = projectIdOf(req);
   const demand = await service(req).getProjectDemand({ scope, projectId });
@@ -126,24 +128,5 @@ export const stockDemandController = {
       kind: 'shared',
       vendorOrgId: req.membership.orgId,
     });
-  },
-};
-
-/**
- * HTTP layer for an org's check of its OWN projects against its own stock, mounted on the
- * customer tree at /customer/orgs/:orgId/stock/demand. The admin console reaches the org's own
- * projects through this tree too.
- */
-export const ownedStockDemandController = {
-  /** One of the org's projects, line by line, against its own stock. */
-  getProjectDemand: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No customer membership');
-    await sendProjectDemand(req, res, { kind: 'owned', orgId: req.membership.orgId });
-  },
-
-  /** That project's "to buy" list as an .xlsx download. */
-  exportToBuy: async (req: Request, res: Response): Promise<void> => {
-    if (!req.membership) throw createError(403, 'No customer membership');
-    await sendToBuy(req, res, { kind: 'owned', orgId: req.membership.orgId });
   },
 };

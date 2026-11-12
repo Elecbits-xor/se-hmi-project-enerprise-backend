@@ -238,19 +238,11 @@ export const requireOwner: RequestHandler = (req, _res, next) => {
  * Permission gate. Allows the request when the caller's effective set contains `key`, and
  * otherwise answers 403. Always enforced — there is no rollout switch.
  *
- * The resolved set is memoised on the request (`req.permissions`), so a route carrying several
- * gates, or a controller that re-reads them, costs one recursive query rather than one per
- * gate. `undefined` there means "not resolved yet" and an empty Set means "resolved to
- * nothing" — they must not be conflated, or an owner (who resolves to nothing because the
- * check is skipped) would look like a cache miss on every gate.
- *
- * `legacyOwnerOnly` has no effect at runtime: the permission alone decides, which is what lets
- * an owner delegate these actions at all. It marks a route that was `requireOwner` before
- * permissions existed, so `validate:permissions` can check `standard-access` doesn't grant its
- * key by default.
+ * Each call reads the membership's grants from the database. Nothing is stored on the request,
+ * so a grant changed between two gates on the same request is what the later gate sees.
  */
 export const checkPermission =
-  (key: PermissionKey, _options: { legacyOwnerOnly?: boolean } = {}): RequestHandler =>
+  (key: PermissionKey): RequestHandler =>
   async (req, _res, next) => {
     if (!req.membership) throw createError(403, 'No organization membership');
 
@@ -258,8 +250,12 @@ export const checkPermission =
     // whose answer is ignored.
     if (req.membership.isOwner) return next();
 
-    await resolveInto(req);
-    if (req.permissions?.has(key)) return next();
+    const { membershipId, portalType } = req.membership;
+    const keys = await createPermissionsRepository(req.db).resolveKeys(
+      membershipId,
+      portalType,
+    );
+    if (keys.includes(key)) return next();
 
     // warn, not error: a denial is a normal 4xx, but the key and member make a wrong route
     // map distinguishable from a member who genuinely lacks access.
@@ -277,19 +273,6 @@ export const checkPermission =
     );
     throw createError(403, 'You do not have permission for this action');
   };
-
-/**
- * Resolves the caller's effective keys onto `req.permissions`, once per request. A route with
- * several gates, or a controller that re-reads them, costs one recursive query rather than one
- * per gate.
- */
-const resolveInto = async (req: Request): Promise<void> => {
-  if (req.permissions || !req.membership) return;
-  const { membershipId, portalType } = req.membership;
-  req.permissions = new Set(
-    await createPermissionsRepository(req.db).resolveKeys(membershipId, portalType),
-  );
-};
 
 /**
  * Platform (god-mode) gate for CROSS-ORG routes. The platform tree's routes carry no

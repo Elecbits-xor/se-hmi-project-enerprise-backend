@@ -6,38 +6,40 @@ import {
   STANDARD_ACCESS_GROUP_KEY,
   isOwnerRole,
 } from '../../shared/constants/constants.js';
-import type { MembersRepository } from '../members/members.repository.js';
+import {
+  HIDDEN_GROUP_KEYS,
+  TEMPLATE_KEY_FALLBACK_LENGTH,
+  TEMPLATE_KEY_PREFIX,
+} from './permissions.constants.js';
 import { buildHierarchy, toPermissionGroup } from './permissions.dto.js';
-import { HIDDEN_GROUP_KEYS, routeMapFor } from './permissions.constants.js';
-import type { GroupRow, PermissionsRepository } from './permissions.repository.js';
 import type {
+  AccessSelection,
   AccessSelectionInput,
   CreatePermissionGroupInput,
-  UpdatePermissionGroupInput,
-} from './permissions.schema.js';
-import type {
+  GroupRow,
   MemberAccess,
   MyPermissions,
+  OrgMembership,
   PermissionGroup,
   PermissionGroupList,
   PermissionHierarchy,
-  RoleNames,
-} from './permissions.schema.js';
+  PermissionsServiceDeps,
+  UpdatePermissionGroupInput,
+} from './permissions.types.js';
 
 /**
  * A role template's key, from its name: `Procurement Lead` -> `custom-procurement-lead`.
  *
- * Prefixed so a template can never take a system group's key, which matters beyond tidiness:
- * `HIDDEN_GROUP_KEYS` hides groups BY KEY, so a template named "Standard Access" would otherwise
- * vanish from the tree. A name with nothing sluggable in it gets a random suffix instead; the
- * name check in the service is what keeps those unique.
+ * Prefixed with `TEMPLATE_KEY_PREFIX` so a template can never take a system group's key (see
+ * there). A name with nothing sluggable in it gets a random suffix instead; the name check in
+ * the service is what keeps those unique.
  */
 const templateKeyOf = (name: string): string => {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `custom-${slug || randomUUID().slice(0, 8)}`;
+  return `${TEMPLATE_KEY_PREFIX}${slug || randomUUID().slice(0, TEMPLATE_KEY_FALLBACK_LENGTH)}`;
 };
 
 /**
@@ -53,18 +55,15 @@ const templateKeyOf = (name: string): string => {
  *    membership (the tree bound it), never from a query parameter, so a customer owner cannot
  *    ask for the vendor tree and grant access through it.
  */
-export const createPermissionsService = (deps: {
-  repo: PermissionsRepository;
-  members: MembersRepository;
-}) => {
+export const createPermissionsService = (deps: PermissionsServiceDeps) => {
   const { repo, members } = deps;
 
   /**
    * The catalogue as a nested forest: the portal's system groups plus this org's custom ones.
    *
-   * Five loads then one pure build, rather than a query per node — the tree is ~80 groups deep
-   * in places and a recursive fetch would be hundreds of round trips for data that changes
-   * about once a release.
+   * Five loads then one pure build, rather than a query per node — a face has dozens of groups
+   * and a fetch per group would be dozens of round trips for data that changes about once a
+   * release.
    */
   const getHierarchy = async (
     orgId: string,
@@ -92,25 +91,21 @@ export const createPermissionsService = (deps: {
         groupChildren,
         groupPermissions,
         dependencies,
-        routes: routeMapFor(portalType),
         hiddenGroupKeys: HIDDEN_GROUP_KEYS,
       }),
     };
   };
 
   /**
-   * What the caller themselves may do — the client's `useCan` source.
+   * What the caller themselves may do — the client's `useMyPermissions` source.
    *
    * An owner short-circuits without resolving: the query's answer would be ignored by the gate
    * anyway, and returning the whole catalogue would invite a client to diff it against the
    * tree as if it were a grant.
    */
-  const getMyPermissions = async (membership: {
-    membershipId: string;
-    portalType: OrgFace;
-    role: string;
-    isOwner: boolean;
-  }): Promise<MyPermissions> => {
+  const getMyPermissions = async (
+    membership: Omit<OrgMembership, 'orgId'>,
+  ): Promise<MyPermissions> => {
     if (membership.isOwner) {
       return { isOwner: true, role: membership.role, permissions: [] };
     }
@@ -145,9 +140,9 @@ export const createPermissionsService = (deps: {
    * permission ids it holds so the visible folders show as checked and a PUT can drop it.
    */
   const explodeHiddenGroups = async (
-    selection: { groupIds: string[]; permissionIds: string[] },
+    selection: AccessSelection,
     portalType: OrgFace,
-  ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
+  ): Promise<AccessSelection> => {
     const hiddenIds = (
       await Promise.all(
         [...HIDDEN_GROUP_KEYS].map((key) =>
@@ -235,44 +230,6 @@ export const createPermissionsService = (deps: {
     };
   };
 
-  /**
-   * Applies a role template to a member: their access becomes exactly that group (by
-   * reference, so a later edit to the template reaches them), and their role label becomes the
-   * template's name. The convenience over `PUT .../access` is the label — the two are written
-   * together so they can't disagree.
-   *
-   * A system group is not a template and reads as missing, as does another org's: only this
-   * org's custom groups carry a name meant to be worn as a role.
-   */
-  const assignFromGroup = async (
-    orgId: string,
-    portalType: OrgFace,
-    membershipId: string,
-    groupId: string,
-  ): Promise<MemberAccess> => {
-    const member = await requireMember(orgId, portalType, membershipId);
-    if (isOwnerRole(member.role)) throw memberIsOwner();
-    const group = await requireCustomGroup(orgId, portalType, groupId);
-
-    // The repository re-checks "not owner" inside its own write; losing that race is the same
-    // answer as losing it here.
-    const assigned = await repo.assignGroupAsRole(
-      membershipId,
-      group.id,
-      group.name,
-      OWNER_ROLE,
-    );
-    if (!assigned) throw memberIsOwner();
-
-    return {
-      membershipId,
-      role: group.name,
-      isOwner: false,
-      groupIds: [group.id],
-      permissionIds: [],
-    };
-  };
-
   const memberIsOwner = () =>
     createError(409, 'An owner already has full access', { code: 'MEMBER_IS_OWNER' });
 
@@ -284,7 +241,7 @@ export const createPermissionsService = (deps: {
     selection: AccessSelectionInput,
     orgId: string,
     portalType: OrgFace,
-  ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
+  ): Promise<AccessSelection> => {
     const [assignableGroupIds, existingPermissionIds] = await Promise.all([
       repo.filterAssignableGroupIds(selection.groupIds, orgId, portalType),
       repo.filterExistingPermissionIds(selection.permissionIds, portalType),
@@ -413,14 +370,14 @@ export const createPermissionsService = (deps: {
     const isRenamed = input.name !== undefined && input.name !== group.name;
     if (isRenamed) await assertNameFree(orgId, portalType, input.name as string, groupId);
 
-    let contents: { groupIds: string[]; permissionIds: string[] } | undefined;
+    let contents: AccessSelection | undefined;
     if (input.groupIds !== undefined && input.permissionIds !== undefined) {
       contents = await validateSelection(
         { groupIds: input.groupIds, permissionIds: input.permissionIds },
         orgId,
         portalType,
       );
-      if (await repo.reachesGroup(contents.groupIds, groupId)) {
+      if (await repo.reachesGroup(contents.groupIds, groupId, portalType)) {
         throw createError(400, 'A role template cannot include itself', {
           code: 'GROUP_CYCLE',
         });
@@ -475,7 +432,7 @@ export const createPermissionsService = (deps: {
     selection: AccessSelectionInput,
     orgId: string,
     portalType: OrgFace,
-  ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
+  ): Promise<AccessSelection> => {
     const valid = await validateSelection(selection, orgId, portalType);
     if (valid.groupIds.length > 0 || valid.permissionIds.length > 0) return valid;
     return standardAccess(portalType);
@@ -491,10 +448,10 @@ export const createPermissionsService = (deps: {
    * Standard Access, the same default an invite that picked nothing gets.
    */
   const resolveAcceptedAccess = async (
-    stored: { groupIds: string[]; permissionIds: string[] },
+    stored: AccessSelection,
     orgId: string,
     portalType: OrgFace,
-  ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
+  ): Promise<AccessSelection> => {
     const [groupIds, permissionIds] = await Promise.all([
       repo.filterAssignableGroupIds(stored.groupIds, orgId, portalType),
       repo.filterExistingPermissionIds(stored.permissionIds, portalType),
@@ -510,9 +467,7 @@ export const createPermissionsService = (deps: {
    * A missing group is a seeding failure, not a caller error — proceeding would hand the member
    * an account that 403s on everything, which reads like a permissions bug for weeks.
    */
-  const standardAccess = async (
-    portalType: OrgFace,
-  ): Promise<{ groupIds: string[]; permissionIds: string[] }> => {
+  const standardAccess = async (portalType: OrgFace): Promise<AccessSelection> => {
     const standardAccessId = await repo.findStandardAccessGroupId(
       STANDARD_ACCESS_GROUP_KEY,
       portalType,
@@ -525,29 +480,16 @@ export const createPermissionsService = (deps: {
     return { groupIds: [standardAccessId], permissionIds: [] };
   };
 
-  /** The role names in use plus every role template's, for the invite dialog's suggestions. */
-  const listRoleNames = async (
-    orgId: string,
-    portalType: OrgFace,
-  ): Promise<RoleNames> => ({
-    roles: await repo.listRoleNamesInUse(orgId, portalType, OWNER_ROLE),
-  });
-
   return {
     getHierarchy,
     getMyPermissions,
     getMemberAccess,
     replaceMemberAccess,
-    assignFromGroup,
     resolveSelection,
     resolveAcceptedAccess,
-    listRoleNames,
     listPermissionGroups,
-    getPermissionGroup,
     createPermissionGroup,
     updatePermissionGroup,
     deletePermissionGroup,
   };
 };
-
-export type PermissionsService = ReturnType<typeof createPermissionsService>;

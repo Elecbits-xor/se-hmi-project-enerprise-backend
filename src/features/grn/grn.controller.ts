@@ -1,11 +1,15 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createDocumentKindRepository } from '../document-kind/document-kind.repository.js';
+import { grnEvents } from '../notifications/emitters/receiving.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createGrnRepository } from './grn.repository.js';
 import type {
   AddGrnLineInput,
   CancelGrnInput,
   CreateGrnInput,
+  GrnLabelsQuery,
   ListGrnsQuery,
   UpdateGrnLineInput,
 } from './grn.schema.js';
@@ -34,6 +38,7 @@ export const grnServiceFor = (req: Request) =>
       log: req.log,
     }),
     log: req.log,
+    documentKinds: createDocumentKindRepository(req.db),
     lineCategories: createInwardLineCategoriesService({
       inwardRepo: createInwardRepository(req.db),
       distributorCategories: createDistributorCategoriesService({
@@ -42,6 +47,11 @@ export const grnServiceFor = (req: Request) =>
       }),
     }),
   });
+
+/** The GRN service as this controller's own create, issue and cancel use it: those announce
+ *  themselves. `grnServiceFor` stays raw for the inward flow, which must not. */
+const announcingGrnService = (req: Request) =>
+  withNotifications(grnServiceFor(req), grnEvents);
 
 const uuidParam = (req: Request, name: string): string => {
   const value = req.params[name];
@@ -62,7 +72,12 @@ export const grnController = {
     const data: CreateGrnInput = req.body;
     const inwardId = uuidParam(req, 'id');
 
-    const grn = await grnServiceFor(req).create(orgId, inwardId, data, membershipId);
+    const grn = await announcingGrnService(req).create(
+      orgId,
+      inwardId,
+      data,
+      membershipId,
+    );
 
     req.log.info(
       {
@@ -89,11 +104,24 @@ export const grnController = {
     res.json(await grnServiceFor(req).get(orgId, uuidParam(req, 'id')));
   },
 
+  labels: async (req: Request, res: Response): Promise<void> => {
+    const { orgId, membershipId } = context(req);
+    const id = uuidParam(req, 'id');
+    // From `res.locals`, where validateQuery leaves the parsed value: `req.query` is read-only.
+    const query: GrnLabelsQuery = res.locals.query;
+    const result = await grnServiceFor(req).getLabels(orgId, id, query, membershipId);
+    req.log.info(
+      { orgId, grnId: id, scope: query.scope, regenerated: result.regenerated },
+      'grn labels served',
+    );
+    res.json(result);
+  },
+
   issue: async (req: Request, res: Response): Promise<void> => {
     const { orgId, membershipId } = context(req);
     const id = uuidParam(req, 'id');
 
-    const grn = await grnServiceFor(req).issue(orgId, id, membershipId);
+    const grn = await announcingGrnService(req).issue(orgId, id, membershipId);
 
     req.log.info({ orgId, grnId: id, grnNumber: grn.grnNumber }, 'grn issued');
     res.json(grn);
@@ -147,7 +175,7 @@ export const grnController = {
     const data: CancelGrnInput = req.body;
     const id = uuidParam(req, 'id');
 
-    const grn = await grnServiceFor(req).cancel(orgId, id, data, membershipId);
+    const grn = await announcingGrnService(req).cancel(orgId, id, data, membershipId);
 
     req.log.info(
       { orgId, grnId: id, grnNumber: grn.grnNumber, previousStatus: grn.status },

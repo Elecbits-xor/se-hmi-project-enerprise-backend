@@ -53,6 +53,7 @@ const documentSelection = {
   filekey: documents.filekey,
   filesize: documents.filesize,
   kindSnapshot: documents.kindSnapshot,
+  contentHash: documents.contentHash,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   ownerOrgName: organizations.name,
@@ -113,6 +114,7 @@ const sharedDocumentSelection = {
   filekey: documents.filekey,
   filesize: documents.filesize,
   kindSnapshot: documents.kindSnapshot,
+  contentHash: documents.contentHash,
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   projectId: documentShares.projectId,
@@ -177,13 +179,15 @@ export const createDocumentsRepository = (db: DbClient) => ({
    * constraint violation, and orphaning the old bytes to dodge it would leave a dead PDF in the
    * bucket for every revision anyone ever made.
    *
-   * Deliberately narrow: the size and the name, nothing else. The owner, the face and the kind
-   * of a document do not change because it was re-rendered, and letting this touch them would
-   * make it a general-purpose update on a table that otherwise has none (see documents.routes).
+   * Deliberately narrow: the size, the name and the fingerprint of what it was rendered from,
+   * nothing else. The owner, the face and the kind of a document do not change because it was
+   * re-rendered, and letting this touch them would make it a general-purpose update on a table
+   * that otherwise has none (see documents.routes). The PO and PI pass no fingerprint: theirs
+   * lives on the agreement.
    */
   updateGeneratedFile: async (
     documentId: string,
-    values: { filename: string; filesize: number },
+    values: { filename: string; filesize: number; contentHash?: string },
   ): Promise<void> => {
     await db.orm
       .update(documents)
@@ -459,7 +463,7 @@ export const createDocumentsRepository = (db: DbClient) => ({
    * Upsert, not insert: re-sharing the same file to the same audience is the user repeating
    * themselves, not an error, and `uq_document_shares_document_project_audience` is what
    * turns that into one row. Only the note moves — the original `created_at` is kept so the
-   * project timeline does not reshuffle when someone re-shares.
+   * project's file list does not reshuffle when someone re-shares.
    *
    * Takes many documents and many audiences and writes the cross product, because both
    * shapes occur: one file shared with several vendors, and — when a project claims the

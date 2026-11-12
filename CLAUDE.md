@@ -338,6 +338,8 @@ its purpose and contract.
 - [ ] Consequential mutations write an `audit_log` row in the same transaction.
 - [ ] New/changed endpoints are registered in the feature's `<feature>.docs.ts`
       (Zod request + response), and `/docs.json` reflects them.
+- [ ] Added/changed/removed routes follow §15 (permission key, seed, `PERMISSIONS`,
+      `checkPermission`, database rows).
 - [ ] Comments explain _why_; no dead/commented-out code; density matches the file.
 - [ ] No unrelated changes bundled in. Scope the diff to the task.
 
@@ -371,3 +373,143 @@ To add/change an endpoint:
    (once per feature).
 
 Errors use the shared `errorResponse(...)` / `apiErrorSchema` (`ErrorResponse` component).
+
+---
+
+## 15. Permissions when a route is added, changed or removed
+
+Whenever a route is added, changed or removed, do every step below in the same change: code,
+seed file, constants, gate, Swagger and the local database.
+
+### When you add a new API route
+
+1. Decide if it needs a permission.
+   - Normal org work (view, create, approve and so on): yes.
+   - Members, invites or access management: no. Use `requireOwner`.
+   - Login, `/me`, reference lists, webhooks: no gate at all.
+2. Check if a key already exists in `src/shared/constants/permissions.ts`. If one fits, reuse
+   it and skip to step 6.
+3. Add the new key to `permission-seed.json`. Do this once for each face (customer, vendor) the
+   route is on:
+   - the permission row;
+   - a link to its feature group;
+   - a link to Standard Access for everyday actions (view, create, update). Leave it out for
+     sensitive ones (issuing POs, sending RFQs, stock adjustments, approvals, money or quality
+     sign-off);
+   - a dependency on the same resource's `:view` key (skip this when the new key is itself a
+     `:view`).
+4. Add the key to `PERMISSIONS` in `src/shared/constants/permissions.ts`.
+5. Run the "Add a key" SQL on the local database (see "Running the SQL"). Without these rows
+   the route returns 403 for everyone except owners.
+6. Put `checkPermission(PERMISSIONS.X.Y)` on the route, before validation and the controller.
+7. Add the route to Swagger in `<feature>.docs.ts`.
+8. Run `npm run typecheck` and the seed check. If either fails, fix it and run it again.
+
+### When you change an existing route
+
+- Only the code changed (logic, body, response): update Swagger. Nothing changes for
+  permissions.
+- The route now does a different action (for example, it used to view and now it approves):
+  treat it as a new key and follow steps 2 to 6 above. Then check whether the old key is still
+  used anywhere. If it isn't, remove it as described in the next section.
+- Only the path or method changed: keep the same `checkPermission` and update Swagger.
+
+### When you remove a route
+
+1. Delete the route, along with its controller, service and repository code if nothing else
+   uses them.
+2. Remove it from Swagger.
+3. Check if its permission key is still used by any other route. Search for
+   `PERMISSIONS.X.Y`.
+   - Still used: stop here.
+   - Not used anymore:
+     - remove it from `permission-seed.json`: the permission row, its group links and its
+       dependencies;
+     - remove it from `PERMISSIONS`;
+     - run the "Remove a key" SQL on the local database.
+4. Run `npm run typecheck` and the seed check.
+
+### Seed check
+
+```bash
+npx tsx -e "import('./src/features/permissions/seed/permission-seed.ts').then(m => console.log('seed ok', m.permissionSeed.permissions.length))"
+```
+
+It prints `seed ok <count>`, or throws listing every problem in the file.
+
+### SQL examples
+
+Use the same ids and values as the rows you added to `permission-seed.json`. Ids follow
+`perm_<face>_<resource>_<action>` and `grp_<face>_<area>` (dashes become underscores).
+Permission rows are data, not schema: **never put them in `migrations/`.**
+
+**Check first (read-only):**
+
+```sql
+SELECT id, key, portal_type FROM permissions WHERE key = 'iqc-task:approve';
+SELECT id, key FROM permission_groups WHERE org_id IS NULL AND id = 'grp_customer_iqc_task';
+SELECT * FROM permission_group_permissions WHERE permission_id = 'perm_customer_iqc_task_approve';
+SELECT * FROM permission_dependencies WHERE permission_id = 'perm_customer_iqc_task_approve';
+```
+
+**Add a key** (one transaction, in this order, safe to run twice):
+
+```sql
+BEGIN;
+
+-- 1. The permission (one row per face).
+INSERT INTO permissions (id, key, resource, action, portal_type, description) VALUES
+  ('perm_customer_iqc_task_approve', 'iqc-task:approve', 'iqc-task', 'approve', 'customer', 'Approve IQC tasks.')
+ON CONFLICT (id) DO NOTHING;
+
+-- 2. Only for a brand-new feature group: the group, then where it sits in the tree.
+--    org_id stays NULL, which marks it as a system group.
+INSERT INTO permission_groups (id, key, name, portal_type, org_id, description) VALUES
+  ('grp_customer_<area>', 'customer-<area>', '<Label>', 'customer', NULL, '<What it covers>')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO permission_group_children (parent_group_id, child_group_id) VALUES
+  ('<parent group id>', 'grp_customer_<area>')
+ON CONFLICT DO NOTHING;
+
+-- 3. The key's groups: its feature group, plus Standard Access if members get it by default.
+INSERT INTO permission_group_permissions (group_id, permission_id) VALUES
+  ('grp_customer_iqc_task', 'perm_customer_iqc_task_approve'),
+  ('grp_customer_standard_access', 'perm_customer_iqc_task_approve')
+ON CONFLICT DO NOTHING;
+
+-- 4. Any non-view action depends on the same resource's view.
+INSERT INTO permission_dependencies (permission_id, depends_on_permission_id) VALUES
+  ('perm_customer_iqc_task_approve', 'perm_customer_iqc_task_view')
+ON CONFLICT DO NOTHING;
+
+COMMIT;
+```
+
+Don't write `membership_groups` / `membership_permissions` rows: members who already hold the
+linked group get the new key automatically.
+
+**Remove a key:**
+
+```sql
+BEGIN;
+-- Group links, dependencies and member grants (membership_permissions) all reference
+-- permissions with ON DELETE CASCADE, so this one delete removes them too.
+DELETE FROM permissions WHERE id = 'perm_customer_iqc_task_approve';
+COMMIT;
+```
+
+### Running the SQL
+
+Run the SQL on the local database. Write it to a temporary `.sql` file (outside the repo), then
+run this from the backend folder. It reads the `PG*` values from `.env` and refuses to run
+unless `PGHOST` is `localhost` or `127.0.0.1`. Keep it on one line: on Windows, `npx`/`.cmd`
+shims break multi-line `-e` scripts.
+
+```bash
+SQL_FILE=/path/to/change.sql node --env-file=.env -e "const pg=require('pg'),fs=require('fs');if(!['localhost','127.0.0.1'].includes(process.env.PGHOST))throw new Error('Refusing: PGHOST is '+process.env.PGHOST+', not local');const c=new pg.Client({connectionTimeoutMillis:5000});c.connect().then(()=>c.query(fs.readFileSync(process.env.SQL_FILE,'utf8'))).then(r=>{for(const x of [r].flat())console.log(x.command,x.rowCount,JSON.stringify(x.rows))}).catch(e=>{console.error('FAILED:',e.code||'',e.message);process.exitCode=1}).finally(()=>c.end())"
+```
+
+1. Run the read-only checks.
+2. Run the change (inserts for a new key, the `DELETE` for a removed key).
+3. Run the checks again to confirm the database matches `permission-seed.json`.
+4. If it fails, fix the SQL or the seed and run it again.

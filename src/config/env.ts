@@ -1,5 +1,27 @@
-import 'dotenv/config';
+import { config as loadEnvFile } from 'dotenv';
 import { readFileSync } from 'node:fs';
+
+/*
+ * `.env.local` first, then `.env`, and neither overwrites a variable that is already set.
+ *
+ * dotenv leaves an existing `process.env` entry alone, so loading in this order gives the
+ * precedence a developer expects without any override flag:
+ *
+ *   real environment  >  .env.local  >  .env
+ *
+ * The real environment winning is what keeps this safe in production: ECS injects its config
+ * as actual variables, no `.env.local` is deployed, and a missing file is a no-op here.
+ *
+ * `.env` stays the shared baseline — the RDS instance, the API keys every environment uses —
+ * and `.env.local` is this machine's deviation from it, which in practice means pointing
+ * `DATABASE_URL` at the local Postgres container so a branch's migrations are never applied to
+ * the shared database (README §2b). It is gitignored, so it cannot be committed by accident.
+ *
+ * Both paths resolve against the working directory, so npm scripts must run from the project
+ * root — the same constraint `PGSSL_CA` already has.
+ */
+loadEnvFile({ path: '.env.local', quiet: true });
+loadEnvFile({ path: '.env', quiet: true });
 
 /**
  * Centralised, validated access to environment variables.
@@ -150,6 +172,17 @@ export const env = {
   email: {
     fromAddress: process.env.SES_FROM_EMAIL || undefined,
     region: process.env.SES_REGION ?? required('COGNITO_REGION'),
+  },
+
+  // --- Notifications (AWS SQS, docs/42) -------------------------------------
+  // eventsQueueUrl is where the API's notify() sends domain events; the processor
+  // Lambda consumes it. When unset, events are logged instead of sent, so dev and
+  // tests run without AWS. emailQueueUrl is set only on the processor Lambda,
+  // which queues the email jobs the email Lambda sends.
+  notifications: {
+    eventsQueueUrl: process.env.NOTIF_EVENTS_QUEUE_URL || undefined,
+    emailQueueUrl: process.env.NOTIF_EMAIL_QUEUE_URL || undefined,
+    sqsRegion: process.env.SQS_REGION ?? required('COGNITO_REGION'),
   },
 
   // --- File uploads (AWS S3) ------------------------------------------------

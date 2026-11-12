@@ -10,7 +10,6 @@ import {
   type Column,
   type SQL,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import { bomFiles } from '../../db/schema/bom.js';
 import { components } from '../../db/schema/components.js';
@@ -20,7 +19,6 @@ import { materials } from '../../db/schema/inventory.js';
 import {
   assemblyProjects,
   boxbuildProjects,
-  fabProjects,
   projects,
   sourcingProjects,
 } from '../../db/schema/projects.js';
@@ -33,21 +31,17 @@ import type {
 import { PROJECT_DEMAND_TYPES, type DemandMatchedBy } from './stock.demand.schema.js';
 
 /**
- * Whose project is read, and so whose stock it is held against.
- *
- *   shared  a project another org sent this vendor as an RFQ; held against the vendor's stock
- *   owned   the org's own project; held against its own stock
+ * Whose project is read, and so whose stock it is held against: a project another org sent this
+ * vendor as an RFQ, held against the vendor's own stock. The only reader — a customer creates the
+ * project, so checking its own stock against it was dropped.
  *
  * Every query below takes the scope rather than a bare org id, so the access rule travels with
  * the read instead of being a check the caller may forget.
  */
-export type DemandScope =
-  | { kind: 'shared'; vendorOrgId: string }
-  | { kind: 'owned'; orgId: string };
+export type DemandScope = { kind: 'shared'; vendorOrgId: string };
 
-/** The org whose shelf the requirement is held against: the vendor's, or the owner's own. */
-export const stockOrgOf = (scope: DemandScope): string =>
-  scope.kind === 'shared' ? scope.vendorOrgId : scope.orgId;
+/** The org whose shelf the requirement is held against: the vendor's. */
+export const stockOrgOf = (scope: DemandScope): string => scope.vendorOrgId;
 
 /** One requirement line, with the matching item in the stock org. Stock is read separately. */
 export type DemandLineRow = {
@@ -89,15 +83,6 @@ export type BomFileRows = {
   buildQuantity: number;
 };
 
-/** A fab order: one board, built `pcbQuantity` times. */
-export type FabBoardRow = {
-  projectId: string;
-  name: string;
-  baseMaterial: string;
-  pcbQuantity: number;
-  pcbSpecification: unknown;
-};
-
 /** A box build's BOM pairs as saved on the project, with how many units it builds. */
 export type BoxBuildBomSetsRow = {
   projectId: string;
@@ -112,14 +97,6 @@ export type BomDocumentRow = {
   orgId: string;
   filename: string;
   filekey: string;
-};
-
-/** The stock org's PCB item whose name matches a board's, normalised to lower case. */
-export type PcbMatchRow = {
-  nameKey: string;
-  materialId: string;
-  materialCode: string;
-  materialName: string;
 };
 
 /** The vendor's best item for one normalised MPN. */
@@ -143,20 +120,16 @@ const ASSEMBLY_BOARDS_COUNT = sql<number | null>`CASE
 /*
  * The one place a project TYPE matters: its name and how many units its requirement is built
  * for live on its own detail table. Every other query here only sees `project_id`. Both fields
- * need the four detail tables LEFT joined onto `projects`.
+ * need the three detail tables LEFT joined onto `projects`.
  */
 const PROJECT_FIELDS = {
   name: sql<string>`coalesce(${sourcingProjects.name}, ${assemblyProjects.name},
-    ${fabProjects.name}, ${boxbuildProjects.projectName}, 'Project')`,
+    ${boxbuildProjects.projectName}, 'Project')`,
   // A box build's `boards_count` is how many DIFFERENT boards the product has; the units it
   // builds are `total_units`, which is what its BOM quantities are multiplied by.
   buildQuantity: sql<number>`coalesce(${sourcingProjects.boardsCount},
-    ${boxbuildProjects.totalUnits}, ${fabProjects.pcbQuantity}, ${ASSEMBLY_BOARDS_COUNT}, 1)`,
+    ${boxbuildProjects.totalUnits}, ${ASSEMBLY_BOARDS_COUNT}, 1)`,
 };
-
-// The owner check reads `projects` inside queries that may already have it in FROM; an alias
-// keeps the inner reference from resolving against the outer row.
-const ownerProject = alias(projects, 'owner_project');
 
 /**
  * The DEMAND side of stock demand: which projects a caller may read, and what each requires.
@@ -171,30 +144,20 @@ export const createStockDemandRepository = (db: DbClient) => {
    * A shared read crosses tenants: the vendor looks at a project another org owns. The service
    * checks the RFQ share before it asks, but the queries do not rely on that: each one also
    * requires an `rfq_recipients` row naming the vendor, so a caller that forgot the gate would read
-   * nothing rather than another customer's BOM. An owned read requires the project to be the
-   * caller's own, for the same reason.
+   * nothing rather than another customer's BOM.
    */
   const readableBy = (projectId: Column | SQL, scope: DemandScope) =>
-    scope.kind === 'shared'
-      ? exists(
-          db.orm
-            .select({ one: sql`1` })
-            .from(rfqRecipients)
-            .where(
-              and(
-                eq(rfqRecipients.projectId, projectId),
-                eq(rfqRecipients.vendorOrgId, scope.vendorOrgId),
-              ),
-            ),
-        )
-      : exists(
-          db.orm
-            .select({ one: sql`1` })
-            .from(ownerProject)
-            .where(
-              and(eq(ownerProject.id, projectId), eq(ownerProject.orgId, scope.orgId)),
-            ),
-        );
+    exists(
+      db.orm
+        .select({ one: sql`1` })
+        .from(rfqRecipients)
+        .where(
+          and(
+            eq(rfqRecipients.projectId, projectId),
+            eq(rfqRecipients.vendorOrgId, scope.vendorOrgId),
+          ),
+        ),
+    );
 
   return {
     /** A project of a type that has a requirement source, or undefined. */
@@ -210,7 +173,6 @@ export const createStockDemandRepository = (db: DbClient) => {
         .from(projects)
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
-        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(
           and(
@@ -245,7 +207,6 @@ export const createStockDemandRepository = (db: DbClient) => {
         .innerJoin(organizations, eq(organizations.id, projects.orgId))
         .leftJoin(sourcingProjects, eq(sourcingProjects.id, projects.id))
         .leftJoin(assemblyProjects, eq(assemblyProjects.id, projects.id))
-        .leftJoin(fabProjects, eq(fabProjects.id, projects.id))
         .leftJoin(boxbuildProjects, eq(boxbuildProjects.id, projects.id))
         .where(
           and(
@@ -450,65 +411,6 @@ export const createStockDemandRepository = (db: DbClient) => {
           ),
         )
         .orderBy(mpnKey, desc(byCatalog), asc(materials.createdAt));
-    },
-
-    /**
-     * PCB FABRICATION: each given fab order, read as the one board it asks for.
-     *
-     * A fab order is a custom board with no part number, so its requirement is the board itself
-     * times the PCB quantity; the spec is returned for the line's description.
-     */
-    listFabBoards: async (
-      projectIds: string[],
-      scope: DemandScope,
-    ): Promise<FabBoardRow[]> => {
-      if (projectIds.length === 0) return [];
-      return db.orm
-        .select({
-          projectId: fabProjects.id,
-          name: fabProjects.name,
-          baseMaterial: fabProjects.baseMaterial,
-          pcbQuantity: fabProjects.pcbQuantity,
-          pcbSpecification: fabProjects.pcbSpecification,
-        })
-        .from(fabProjects)
-        .where(
-          and(inArray(fabProjects.id, projectIds), readableBy(fabProjects.id, scope)),
-        );
-    },
-
-    /**
-     * The stock org's PCB item for each board name, compared trimmed and lower-cased.
-     *
-     * By name because that is the only identity a custom board has: a fab delivery is received
-     * under its project's name, and a board added by hand is named the same way. The oldest item
-     * wins a tie, as for MPNs.
-     */
-    matchPcbsByName: async (
-      stockOrgId: string,
-      nameKeys: string[],
-    ): Promise<PcbMatchRow[]> => {
-      if (nameKeys.length === 0) return [];
-      // One array parameter, for the reason given in `matchComponentsByMpn`.
-      const keys = sql`unnest(${sql.param(nameKeys)}::text[]) AS k(key)`;
-      const nameKey = sql<string>`k.key`;
-      return db.orm
-        .selectDistinctOn([nameKey], {
-          nameKey,
-          materialId: materials.id,
-          materialCode: materials.materialCode,
-          materialName: materials.name,
-        })
-        .from(keys)
-        .innerJoin(
-          materials,
-          and(
-            eq(materials.orgId, stockOrgId),
-            eq(materials.itemType, 'pcb'),
-            sql`lower(trim(${materials.name})) = ${nameKey}`,
-          ),
-        )
-        .orderBy(nameKey, asc(materials.createdAt));
     },
 
     /**

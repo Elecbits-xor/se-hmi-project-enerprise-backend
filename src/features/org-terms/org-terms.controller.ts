@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { termsEvents } from '../notifications/emitters/terms.emitter.js';
+import { withNotifications } from '../notifications/withNotifications.js';
 import { createOrgTermsRepository } from './org-terms.repository.js';
 import type {
   CreateOrgTermsInput,
@@ -20,7 +22,10 @@ import { createOrgTermsService, kindFor } from './org-terms.service.js';
  * or any mount site, can put a request on the wrong kind.
  */
 const service = (req: Request) =>
-  createOrgTermsService({ repo: createOrgTermsRepository(req.db) });
+  withNotifications(
+    createOrgTermsService({ repo: createOrgTermsRepository(req.db) }),
+    termsEvents,
+  );
 
 /**
  * The org and the kind this request is about, from the caller's own membership. One helper so

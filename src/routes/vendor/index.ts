@@ -10,12 +10,17 @@ import { billingRoutes } from '../../features/billing/index.js';
 import { orgTermsRoutes } from '../../features/org-terms/index.js';
 import { vendorChatRoutes } from '../../features/chat/index.js';
 import { vendorSourcingRoutes } from '../../features/sourcing/index.js';
+import { submissionsRoutes } from '../../features/submissions/index.js';
 import { containersRoutes } from '../../features/containers/index.js';
 import { facilitiesRoutes, storageRoutes } from '../../features/facilities/index.js';
 import { materialCategoriesRoutes } from '../../features/material-categories/index.js';
 import { vendorFabRoutes } from '../../features/fab/index.js';
 import { inventoryRoutes } from '../../features/inventory/index.js';
-import { stockDemandRoutes, stockRoutes } from '../../features/stock/index.js';
+import {
+  stockDemandRoutes,
+  stockReservationRoutes,
+  stockRoutes,
+} from '../../features/stock/index.js';
 import {
   invitationOwnerRoutes,
   invitationPublicRoutes,
@@ -23,10 +28,13 @@ import {
 import { meRoutes } from '../../features/me/index.js';
 import { membersRoutes } from '../../features/members/index.js';
 import {
+  notificationInboxRoutes,
+  notificationSettingsRoutes,
+} from '../../features/notifications/index.js';
+import {
   memberAccessRoutes,
   permissionGroupsRoutes,
   permissionsRoutes,
-  roleNamesRoutes,
 } from '../../features/permissions/index.js';
 import {
   vendorCustomerInviteRoutes,
@@ -44,6 +52,7 @@ import { vendorPoPiRoutes } from '../../features/po-pi/index.js';
 import { vendorPaymentRoutes } from '../../features/payments/index.js';
 import { vendorCustomerRoutes } from '../../features/relationships/index.js';
 import { vendorRfqRoutes } from '../../features/rfq/index.js';
+import { vendorProjectScheduleRoutes } from '../../features/project-schedule/index.js';
 import {
   vendorOverviewRoutes,
   vendorProfileRoutes,
@@ -103,16 +112,15 @@ orgScoped.use('/boxbuild', vendorBoxbuildRoutes);
 // customer's BOM it was given the id for. Per LINE rather than per project, so the writes are
 // bulk — see the router header.
 /*
- * Mounted TWICE, on purpose. `/sourcing` is the name now that the feature sources electrical,
- * mechanical and other materials; `/component-sourcing` is kept so the frontend can migrate on
- * its own release instead of ours.
+ * `/sourcing` — the name since the feature began sourcing mechanical and other materials,
+ * not components alone.
  *
- * The SAME router, so there is nothing to keep in step — including the `checkPermission` gates,
- * which live on the routes and therefore apply to both paths. Remove the old mount once the
- * frontend confirms it has switched (note 77).
+ * It was mounted a second time at `/component-sourcing` so the frontend could migrate on its
+ * own release rather than ours. That alias is gone: the frontend builds every sourcing URL
+ * from `/sourcing` and calls the old path nowhere, which is the condition the alias was
+ * kept for.
  */
 orgScoped.use('/sourcing', vendorSourcingRoutes);
-orgScoped.use('/component-sourcing', vendorSourcingRoutes);
 // The vendor's RFQ inbox — projects customers have shared with this vendor org. Portal-specific
 // (scoped by the vendor's own rfq_recipients rows), so no customer-face leak.
 orgScoped.use('/rfq', vendorRfqRoutes);
@@ -134,6 +142,9 @@ orgScoped.use('/projects/:projectId/chat', vendorChatRoutes);
 // Elecbits' Xoro switch on one project: one it owns, or one shared with it through an RFQ — the
 // vendor side's relation, which is why it mounts here. The service refuses every other org.
 orgScoped.use('/projects/:projectId/ask-ai', vendorAskAiRoutes);
+// The vendor's own schedule on a project shared with it (docs/47). Gated on the RFQ share, like
+// chat above.
+orgScoped.use('/projects/:projectId/schedule', vendorProjectScheduleRoutes);
 // The vendor org's own roster. Portal-specific, not a leak: members scopes by the caller's
 // membership portalType (vendor here via loadMembership), so it lists the vendor face only.
 
@@ -142,12 +153,12 @@ orgScoped.use('/projects/:projectId/ask-ai', vendorAskAiRoutes);
 // loadMembership twice on its way through (see permissions.routes.ts).
 orgScoped.use('/members', memberAccessRoutes);
 orgScoped.use('/members', membersRoutes);
-// The catalogue and the caller's own keys. Any member, not owner-only — `/permissions/me` is
-// what the client's useCan reads on every page.
+// The permission catalogue and the caller's own keys. Any member, not owner-only —
+// `/permissions/me` is what the client's useMyPermissions reads.
 orgScoped.use('/permissions', permissionsRoutes);
-// Role names in use, for the invite dialog's suggestions. Its own path because a role label is
-// not a permission.
-orgScoped.use('/roles', roleNamesRoutes);
+// The caller's own notification inbox in this org (docs/42). Any member; rows are per membership.
+orgScoped.use('/notifications', notificationInboxRoutes);
+orgScoped.use('/notification-settings', notificationSettingsRoutes);
 // Role templates: this org's custom permission groups, built once and assigned by reference.
 orgScoped.use('/permission-groups', permissionGroupsRoutes);
 // A vendor owner can enable the customer face on their own org (POST /enable-customer-face).
@@ -186,6 +197,8 @@ orgScoped.use('/inventory', inventoryRoutes);
 // scoped by the RFQ share, which only this side has), so it is a router of its own under /stock
 // rather than paths on the shared one — and mounted BEFORE it, so the more specific prefix wins.
 orgScoped.use('/stock/demand', stockDemandRoutes);
+// Stock the vendor sets aside by hand for projects shared with it. Before `/stock`, like demand.
+orgScoped.use('/stock/reservations', stockReservationRoutes);
 // What the org physically holds, and every movement that got it there. Mounted beside
 // /inventory and shared for the same reason: one company's stock is one fact whichever face is
 // looking at it, and nothing below reads portal_type.
@@ -216,6 +229,9 @@ orgScoped.use(billingRoutes);
 // The terms this org prints on the PIs it ISSUES (`sales`) — the kind is derived from the
 // caller's portal inside the feature, not passed in here.
 orgScoped.use('/terms', orgTermsRoutes);
+// Feedback to the Elecbits team. The same router the customer tree mounts; the face a row
+// records is the tree it arrives through, so a vendor member's reads `vendor`.
+orgScoped.use('/submissions', submissionsRoutes);
 // The org profile (Company tab) IS the org resource, answering at the org root
 // (GET/PATCH /orgs/:orgId). Same shared company row as the customer face; per-route auth so
 // it doesn't shadow the feature subpaths above.

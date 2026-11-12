@@ -202,6 +202,9 @@ export const createPoPiService = (deps: {
         buyerTaxId: profile.taxId ?? null,
         buyerTaxIdType: profile.taxIdType ?? null,
         buyerTermsSnapshot: terms,
+        // Null rather than undefined: the repository writes the column either way, so a PO
+        // raised without a date states that it has none.
+        requiredDeliveryDate: input.requiredDeliveryDate ?? null,
       },
       {
         // Both run under the project's commercial lock (see the repository), so an accept that
@@ -260,7 +263,15 @@ export const createPoPiService = (deps: {
         ),
       ),
     );
-    return { agreements };
+    /*
+     * The project's kind and, on a sourcing project, its BOM kind. The readers need both to
+     * name what they are listing, and no property of an individual line can say it.
+     *
+     * One extra read, and only here: the detail and document paths resolve the same two facts
+     * from `findProjectHeader`, which they were already calling for the project's name.
+     */
+    const { bomType } = await repo.findProjectHeader(projectId);
+    return { agreements, projectType: kind, bomType };
   };
 
   /**
@@ -487,6 +498,7 @@ export const createPoPiService = (deps: {
       sellerBillingSnapshot: { ...profile },
       sellerShipFromSnapshot: { ...shipFrom },
       sellerTermsSnapshot: terms,
+      committedDeliveryDate: input.committedDeliveryDate ?? null,
     });
     if (!updated) throw stale();
 
