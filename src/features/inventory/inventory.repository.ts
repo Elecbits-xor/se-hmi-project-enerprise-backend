@@ -110,6 +110,8 @@ export type CatalogueEntry = {
   manufacturer: string;
   description: string | null;
   datasheetUrl: string | null;
+  // The distributor's product photo, when it gave one.
+  imageUrl: string | null;
   lifecycleStatus: string | null;
   category: string | null;
   distributorCategoryId: string | null;
@@ -258,6 +260,7 @@ export const createInventoryRepository = (db: DbClient) => ({
         manufacturer: components.manufacturer,
         description: components.description,
         datasheetUrl: components.datasheetUrl,
+        imageUrl: components.imageUrl,
         lifecycleStatus: components.lifecycleStatus,
         category: components.category,
         distributorCategoryId: components.distributorCategoryId,
