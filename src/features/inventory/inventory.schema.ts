@@ -599,6 +599,8 @@ export const mpnLookupSchema = z
         manufacturer: z.string(),
         description: z.string().nullable(),
         datasheetUrl: z.string().nullable(),
+        // The distributor's product photo; null when neither distributor gave one.
+        imageUrl: z.string().nullable(),
         lifecycleStatus: z.string().nullable(),
       })
       .nullable(),

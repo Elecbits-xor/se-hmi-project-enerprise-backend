@@ -61,6 +61,23 @@ const httpsUrl = z
   .refine(withoutNul, NO_NUL)
   .refine(isHttpsUrl, 'must be an https:// URL');
 
+/*
+ * A part's photo, shown small beside its MPN so an approved part and its alternate can be compared
+ * at a glance. Either an https link or the picture itself, embedded as a base64 PNG, JPEG or WebP
+ * data URI: embedded, the customer's browser fetches nothing from a third party to show it. Never
+ * SVG, which can carry script. The cap is a generous thumbnail, not a photograph.
+ */
+const MAX_PART_IMAGE_CHARS = 150_000;
+const IMAGE_DATA_URI = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const partImage = z
+  .string()
+  .trim()
+  .max(MAX_PART_IMAGE_CHARS)
+  .refine(
+    (value) => IMAGE_DATA_URI.test(value) || (value.length <= 1000 && isHttpsUrl(value)),
+    'must be an https:// URL or a base64 PNG, JPEG or WebP data URI',
+  );
+
 const key = z
   .string()
   .regex(/^[a-z0-9-]{1,60}$/, 'must be 1 to 60 lower-case letters, digits or hyphens');
@@ -104,6 +121,8 @@ const bomApprovedMpnSchema = completeObject({
   // The make the line is bought as; the rest are approved alternatives.
   primary: z.boolean(),
   datasheetUrl: httpsUrl.nullable(),
+  // Optional, so analyses published before photos existed still validate.
+  imageUrl: partImage.nullable().optional(),
 });
 
 const bomLineSchema = completeObject({
@@ -151,6 +170,7 @@ const bomLineSchema = completeObject({
     savingPerUnitInr: money.nullable(),
     annualSavingInr: money.nullable(),
     datasheetUrl: httpsUrl.nullable(),
+    imageUrl: partImage.nullable().optional(),
   }).nullable(),
 });
 

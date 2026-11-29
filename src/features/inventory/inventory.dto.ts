@@ -149,6 +149,7 @@ export const toMpnLookup = (found: {
         // Absolute even for a link stored before the providers made it so: the form prefills it
         // and refuses a protocol-relative one.
         datasheetUrl: absoluteUrl(found.entry.datasheetUrl),
+        imageUrl: absoluteUrl(found.entry.imageUrl),
         lifecycleStatus: found.entry.lifecycleStatus,
       }
     : null,
