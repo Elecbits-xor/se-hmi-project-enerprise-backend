@@ -4,6 +4,7 @@ import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { boxbuildClientQuoteController } from './boxbuild.clientQuote.controller.js';
+import { boxbuildClientReportController } from './boxbuild.clientReport.controller.js';
 import { boxbuildController } from './boxbuild.controller.js';
 import { boxbuildProductionController } from './boxbuild.production.controller.js';
 import { boxbuildQueriesController } from './boxbuild.queries.controller.js';
@@ -44,7 +45,12 @@ import {
  * never a vendor's working copy — with the org's feedback on each, which it saves per quote:
  *
  *   GET  /projects/:projectId/client-quotes
+ *   GET  /projects/:projectId/client-quotes/:quoteId/revisions/:revisionNo   one from its history
  *   PUT  /projects/:projectId/client-quotes/:quoteId/feedback   { rows, expectedVersion }
+ *
+ * And the reports vendors have published beside their client quotes (BOM analysis, VA/VE):
+ *
+ *   GET  /projects/:projectId/client-reports
  *
  * And the dashboard every tab of the project renders from � phase, stations, units, rework,
  * media, the accepted quote and the payment milestones � read-only on this side:
@@ -295,6 +301,13 @@ boxbuildRoutes.get(
   boxbuildClientQuoteController.listPublishedForCustomer,
 );
 
+// A revision from a published quote's history is read as the list is.
+boxbuildRoutes.get(
+  '/projects/:projectId/client-quotes/:quoteId/revisions/:revisionNo',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildClientQuoteController.getPublishedRevisionForCustomer,
+);
+
 // Feedback on a client quote is the customer's answer to the vendor's prices, so it carries the
 // permission that accepting a quote does, owner-held unless delegated.
 boxbuildRoutes.put(
@@ -302,6 +315,13 @@ boxbuildRoutes.put(
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.ACCEPT),
   validateBody(saveClientQuoteFeedbackSchema, { maxIssues: 50 }),
   boxbuildClientQuoteController.saveFeedbackForCustomer,
+);
+
+// And the reports they have published beside it, likewise.
+boxbuildRoutes.get(
+  '/projects/:projectId/client-reports',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  boxbuildClientReportController.listPublishedForCustomer,
 );
 
 // Accepting a quote is what a PO is raised against, so it is an owner's decision.

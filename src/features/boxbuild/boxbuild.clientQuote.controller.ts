@@ -128,6 +128,26 @@ export const boxbuildClientQuoteController = {
     );
   },
 
+  /** Customer: one revision from a published quote's history, by the number the customer
+   *  counts it by. Scoped as the list is. */
+  getPublishedRevisionForCustomer: async (req: Request, res: Response): Promise<void> => {
+    if (!req.membership) throw createError(403, 'No organization membership');
+    const { quoteId, revisionNo } = req.params;
+    if (!isUuid(quoteId)) throw createError(400, 'Invalid client quote id');
+    // A positive integer that fits the column, so a bad path is a 400 and never a DB error.
+    if (!/^[1-9][0-9]{0,8}$/.test(revisionNo ?? '')) {
+      throw createError(400, 'Invalid revision number');
+    }
+    res.json(
+      await service(req).getPublishedRevisionForCustomer({
+        customerOrgId: req.membership.orgId,
+        projectId: projectIdOf(req),
+        quoteId,
+        revisionNo: Number(revisionNo),
+      }),
+    );
+  },
+
   /** Customer: the quotes vendors have published on the caller's project. Any member with quote
    *  access may read. */
   listPublishedForCustomer: async (req: Request, res: Response): Promise<void> => {

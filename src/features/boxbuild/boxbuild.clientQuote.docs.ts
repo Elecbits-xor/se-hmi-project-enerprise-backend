@@ -6,6 +6,7 @@ import {
   clientQuoteImportSchema,
   clientQuoteRevisionSchema,
   customerClientQuoteListSchema,
+  customerClientQuoteRevisionSchema,
   saveClientQuoteFeedbackSchema,
   saveClientQuoteSchema,
   vendorClientQuoteResponseSchema,
@@ -22,6 +23,13 @@ const projectParams = z.object({
 });
 
 const quoteParams = projectParams.extend({ quoteId: z.string().uuid() });
+
+const revisionParams = quoteParams.extend({
+  revisionNo: z
+    .string()
+    .regex(/^[1-9][0-9]{0,8}$/)
+    .openapi({ description: 'The revision number as the customer counts it, from 1' }),
+});
 
 // The import's multipart body: the workbook and nothing else.
 const workbookForm = z.object({
@@ -75,11 +83,15 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       '`ClientQuoteDocument`), its `stage` (`draft` or `approved`), the revision approve, ' +
       'publish and the next save send back as `expectedRevision`, the approval ' +
       '(`approvedRevision`, `approvedAt`, `approvedBy`), and where the published copy stands — ' +
-      '`publishedRevision`, `publishedAt`, `publishedBy`, and `hasUnpublishedChanges` (true when ' +
-      'a copy is published and the quote was saved since). `customerFeedback` is the ' +
-      "customer's feedback on the published copy, a remark per row by its key, with the " +
-      'published `revision` it was written against, its `version`, when and by whom; null until ' +
-      'the customer first saves some, and kept through a withdraw and a republish. `quote` is ' +
+      '`publishedRevision`, `publishedRevisionNo` (the same publication as the customer counts ' +
+      'it: 1 for the first publish, one up for every publish of a new revision), `publishedAt`, ' +
+      '`publishedBy`, and `hasUnpublishedChanges` (true when a copy is published and the quote ' +
+      "was saved since). `customerFeedback` is the customer's feedback on the published copy, a " +
+      'remark per row by its key, with the published `revision` it was written against, its ' +
+      '`version`, when and by whom; null until the customer first saves some, kept through a ' +
+      'withdraw and a re-dated publish, and null again once a new revision is published (the ' +
+      'customer reads the earlier feedback with its revision). `data` is a document of either ' +
+      'version (`AnyClientQuoteDocument`). `quote` is ' +
       'null while the org has none. Gated by the RFQ share, as the quote routes are; the ' +
       "requirements need not be submitted. Only the caller org's own quote is returned.",
     security: SECURITY,
@@ -109,7 +121,8 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       'revision: otherwise it is refused (409 BOXBUILD_CLIENT_QUOTE_STALE) with the stored ' +
       'revision in `details.revision` (null when the quote is gone); without it the save ' +
       'replaces whatever is stored. The published copy is never touched — the customer keeps it ' +
-      'until the next publish. The document is strict and bounded: 1-16 `columns` with unique ' +
+      'until the next publish. `data` is either version, chosen by `schemaVersion`. Version 1 ' +
+      '(`ClientQuoteDocument`, what the import produces) is strict and bounded: 1-16 `columns` with unique ' +
       '`key`s ([a-z0-9-], ≤ 60), labels ≤ 120; 1-60 `rows` with unique keys, labels ≤ 200, ' +
       'remarks ≤ 500, and exactly one value per column (a number between -1e12 and 1e12, or ' +
       'null for an empty cell); ≤ 40 `nre` items (amount ≥ 0 or null, note ≤ 500, an optional ' +
@@ -118,6 +131,15 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       '`nreColumns`, 1-4 headings of ≤ 40 characters (absent is one INR column), and ' +
       '`nreNote` ≤ 200 (shown beside the NRE heading); ≤ 20 `notes` of ≤ 1000 characters. A ' +
       'document saved before the NRE columns existed, without these fields, is still valid. ' +
+      'Version 2 (`ClientQuoteDocumentV2`) prices several options: `currency`, `unitNote`, `fx` ' +
+      '(`{ usdInr > 0 }` or null), 1-4 `tables` with unique `key`s, document-wide `notes` and ' +
+      '`source`. Each table has a `title` (≤ 200), a `unitNote` override or null, and the v1 ' +
+      "table's rules for its `columns` and `rows` (1-16 and 1-60); row keys are unique across " +
+      'the whole document. Each table also has `nreColumns` (≤ 4, at least one while it has NRE ' +
+      'items), `nreNote` or null, ≤ 20 `notes`, and ≤ 40 `nre` items of `kind` `item`, `total` ' +
+      'or `group`. Every item with `values` holds one per NRE column, and its `amount` is ' +
+      'values[0]. A `group` is a heading whose amount and values are null; `level: 1` marks a ' +
+      "group's sub-item and must follow a group or another level-1 item. " +
       'Strings are trimmed and may not contain U+0000 or an unpaired surrogate. Every list is ' +
       'counted before its items are read. The body is read with the global JSON limit.',
     security: SECURITY,
@@ -129,7 +151,7 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       ),
       201: jsonResponse('The quote created at revision 1', vendorClientQuoteSchema),
       400: errorResponse(
-        'Invalid project id, malformed JSON, or the body failed validation (a row whose values do not match the columns, an NRE item whose `values` do not match `nreColumns` or whose `amount` is not its first value, a repeated key, …): `details.issues` lists up to 50 problems as { path, message } (paths like `data.rows.3.values`) and `details.total` counts them all',
+        'Invalid project id, malformed JSON, or the body failed validation (a row whose values do not match the columns, an NRE item whose `values` do not match `nreColumns` or whose `amount` is not its first value, a repeated key, an unknown `schemaVersion`, …): `details.issues` lists up to 50 problems as { path, message } (paths like `data.rows.3.values` or `data.tables.1.nre.2.level`) and `details.total` counts them all',
       ),
       404: errorResponse(PROJECT_404),
       409: errorResponse(
@@ -249,7 +271,11 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
     description:
       'Copies the working copy as it stands — document, title and revision — to the published ' +
       'copy the customer reads, replacing any earlier publish; `publishedAt` is now. Publishing ' +
-      'the revision already published re-dates it. `expectedRevision` names the revision the ' +
+      'the revision already published re-dates it, and its numbered publication with it. Any ' +
+      'other revision is recorded as the next publication (`publishedRevisionNo` + 1, 1 for the ' +
+      "first) and supersedes the one before; the customer's feedback moves onto the publication " +
+      'it was written on, where the customer still reads it, and the new revision starts with ' +
+      'none (`customerFeedback` null). `expectedRevision` names the revision the ' +
       'owner reviewed (409 BOXBUILD_CLIENT_QUOTE_STALE when the quote has been saved since), and ' +
       'that revision must be approved (409 BOXBUILD_CLIENT_QUOTE_NOT_APPROVED otherwise, with ' +
       '`details.stage`, `details.revision` and `details.approvedRevision`).',
@@ -275,8 +301,10 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
     tags: TAGS,
     summary: 'Withdraw the published client quote from the customer (owner)',
     description:
-      "Clears the published copy: the customer no longer sees this vendor's quote. The working " +
-      `copy and its approval are kept. No body (an empty JSON object is accepted). ${RETRACT_NOTE}`,
+      "Clears the published copy: the customer no longer sees this vendor's quote, nor any of its " +
+      'history. The current publication is marked withdrawn and leaves the history for good; the ' +
+      'working copy and its approval are kept, and publishing again records a new revision. No ' +
+      `body (an empty JSON object is accepted). ${RETRACT_NOTE}`,
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -302,10 +330,15 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
     description:
       "One entry per vendor org with a published client quote on the caller org's project, " +
       'newest publish first: the vendor org, and the published copy as it was published — its ' +
-      "title, `revision` and document — and `feedback`, the caller org's own feedback on it " +
-      '(null until it first saves some). Never a working copy, and nothing a vendor saved since ' +
-      'its last publish; a withdrawn quote is not listed. Read with the same permission as the ' +
-      'forwarded quotes.',
+      "title, `revision` (the vendor's save count) and document (`AnyClientQuoteDocument`, " +
+      "either version) — `revisionNo`, the customer's count of the publications (1, 2, …), " +
+      "`feedback`, the caller org's own feedback on this revision (null until it first saves " +
+      'some on it), and `history`: every revision published, newest first and the current one ' +
+      'included, as `{ revisionNo, title, publishedAt, supersededAt }` (`supersededAt` null for ' +
+      'the current one; withdrawn ones are left out). Read an earlier revision with GET ' +
+      '…/client-quotes/{quoteId}/revisions/{revisionNo}. Never a working copy, and nothing a ' +
+      'vendor saved since its last publish; a withdrawn quote is not listed. Read with the same ' +
+      'permission as the forwarded quotes.',
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -319,6 +352,33 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
   });
 
   registry.registerPath({
+    method: 'get',
+    path: `${CUSTOMER_PATH}/{quoteId}/revisions/{revisionNo}`,
+    tags: TAGS,
+    summary: "Read one revision from a published client quote's history (customer)",
+    description:
+      'One revision of the history the list returns, by `revisionNo`: its title, when it was ' +
+      'published and superseded (null for the current one), the document as published then, ' +
+      "and `feedback`, the caller org's feedback on that revision — the live feedback for the " +
+      'current revision, the feedback as it stood when it was superseded for an earlier one, ' +
+      'null when none was given. Read-only: feedback is saved on the current revision alone. ' +
+      "Scoped as the list is: a quote published on the caller org's own project. Read with the " +
+      'same permission as the list.',
+    security: SECURITY,
+    request: { params: revisionParams },
+    responses: {
+      200: jsonResponse('The revision', customerClientQuoteRevisionSchema),
+      400: errorResponse('Invalid project id, quote id or revision number'),
+      401: errorResponse('Missing, invalid, or expired token'),
+      403: errorResponse('Not a member of this organization, or lacking the permission'),
+      404: errorResponse(
+        "No such revision for the caller org: a withdrawn revision, an unknown number, another org's quote or project, or a quote that is not published now (BOXBUILD_CLIENT_QUOTE_REVISION_NOT_FOUND)",
+      ),
+      default: errorResponse('Unexpected error'),
+    },
+  });
+
+  registry.registerPath({
     method: 'put',
     path: `${CUSTOMER_PATH}/{quoteId}/feedback`,
     tags: TAGS,
@@ -327,17 +387,20 @@ export const registerBoxBuildClientQuoteDocs = (registry: OpenAPIRegistry): void
       "Stores the caller org's feedback on one vendor's published client quote, whole: a remark " +
       "per row of the published table, by the row's `key`. The rows sent replace what was " +
       'stored; text is trimmed, and a row whose text is empty is dropped, so sending every row ' +
-      'with an empty text clears the feedback (it is then saved with no rows). Up to 60 rows, ' +
-      'counted before they are read, keys unique, each one a row of the published document ' +
-      '(400 BOXBUILD_CLIENT_QUOTE_FEEDBACK_UNKNOWN_ROW naming each that is not), text up to ' +
+      'with an empty text clears the feedback (it is then saved with no rows). Up to 60 rows ' +
+      'per table of the published document (240 at most), counted before they are read, keys ' +
+      'unique, each one a row of any of its tables (400 ' +
+      'BOXBUILD_CLIENT_QUOTE_FEEDBACK_UNKNOWN_ROW naming each that is not), text up to ' +
       '2000 characters with no U+0000 and no unpaired surrogate. `expectedVersion` is the ' +
-      "feedback's `version` the caller last read, 0 while there is none: a save landed since " +
-      'is a 409 BOXBUILD_CLIENT_QUOTE_FEEDBACK_STALE with the stored version in ' +
+      "feedback's `version` the caller last read, 0 while the list shows none (`feedback: " +
+      'null`, which is also the case once a new revision has been published): a save landed ' +
+      'since is a 409 BOXBUILD_CLIENT_QUOTE_FEEDBACK_STALE with the stored version in ' +
       '`details.version`, never overwritten. The feedback is stamped with the published ' +
       'revision the customer is reading, the caller and the time, and the vendor sees it on its ' +
-      'quote (`customerFeedback`). It is kept when the vendor withdraws or republishes, and goes ' +
-      'when the vendor deletes the quote. Owner-held unless delegated: the permission is the one ' +
-      'accepting a quote takes.',
+      'quote (`customerFeedback`). It is kept when the vendor withdraws or publishes the same ' +
+      'revision again; publishing a new revision keeps it with the revision it was written on. ' +
+      'It goes when the vendor deletes the quote. Owner-held unless delegated: the permission ' +
+      'is the one accepting a quote takes.',
     security: SECURITY,
     request: { params: quoteParams, body: jsonBody(saveClientQuoteFeedbackSchema) },
     responses: {

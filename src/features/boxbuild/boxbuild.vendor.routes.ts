@@ -5,8 +5,17 @@ import { receiveFile } from '../../middleware/fileUpload.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
 import { validateQuery } from '../../middleware/validateQuery.js';
-import { assemblySopJson, costingSheetJson, sharedProjectGate } from './boxbuild.body.js';
+import {
+  assemblySopJson,
+  clientReportJson,
+  costingSheetJson,
+  sharedProjectGate,
+} from './boxbuild.body.js';
 import { boxbuildClientQuoteController } from './boxbuild.clientQuote.controller.js';
+import {
+  boxbuildClientReportController,
+  validateClientReportBody,
+} from './boxbuild.clientReport.controller.js';
 import { CLIENT_QUOTE_WORKBOOK_MAX_BYTES } from './boxbuild.clientQuote.import.js';
 import {
   clientQuoteRevisionSchema,
@@ -93,6 +102,13 @@ import { issueAssemblySopSchema, saveAssemblySopSchema } from './boxbuild.sop.sc
  *   POST   /projects/:projectId/client-quote/approve     { expectedRevision } — approve that revision
  *   POST   /projects/:projectId/client-quote/publish     { expectedRevision } — publish it (owner)
  *   POST   /projects/:projectId/client-quote/withdraw    take the published copy back (owner)
+ *
+ * And the CLIENT REPORTS shared beside it — the BOM analysis and the VA/VE proposal, one of each
+ * kind per vendor org, published on save (boxbuild.clientReport.service.ts):
+ *
+ *   GET    /projects/:projectId/client-reports           { reports } — published or withdrawn
+ *   PUT    /projects/:projectId/client-reports/:kind     save it whole and publish it (owner)
+ *   DELETE /projects/:projectId/client-reports/:kind     withdraw it (owner)
  *
  * And the requirement REVIEW the quote is priced against — this vendor's own verdict on each of
  * the customer's sections, which is what asks them for a change:
@@ -366,6 +382,35 @@ vendorBoxbuildRoutes.post(
   '/projects/:projectId/client-quote/withdraw',
   checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
   boxbuildClientQuoteController.withdrawQuote,
+);
+
+/**
+ * The client reports. Reading is `view`; saving publishes, so saving and withdrawing carry the
+ * client quote publish's owner-only gate. Every route runs the RFQ-share gate before anything
+ * else; the save is parsed here with its own larger limit after it (boxbuild.body.ts), and its
+ * document validated against the schema of its `:kind`.
+ */
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/client-reports',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  sharedProjectGate,
+  boxbuildClientReportController.listReports,
+);
+
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/client-reports/:kind',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
+  sharedProjectGate,
+  clientReportJson,
+  validateClientReportBody,
+  boxbuildClientReportController.saveReport,
+);
+
+vendorBoxbuildRoutes.delete(
+  '/projects/:projectId/client-reports/:kind',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
+  sharedProjectGate,
+  boxbuildClientReportController.withdrawReport,
 );
 
 // The files the customer attached to the requirements: the list, then one of them with a

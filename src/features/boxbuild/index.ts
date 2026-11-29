@@ -40,10 +40,22 @@ export type {
   VendorAssemblySopResponse,
 } from './boxbuild.sop.schema.js';
 export type {
+  AnyClientQuoteDocument,
   ClientQuoteDocument,
+  ClientQuoteDocumentV2,
   ClientQuoteImport,
   CustomerClientQuote,
   CustomerClientQuoteList,
+  CustomerClientQuoteRevision,
   VendorClientQuote,
   VendorClientQuoteResponse,
 } from './boxbuild.clientQuote.schema.js';
+export type {
+  BomAnalysisV1,
+  CustomerClientReport,
+  CustomerClientReportList,
+  VaveV1,
+  VendorClientReport,
+  VendorClientReportList,
+  VendorClientReportResponse,
+} from './boxbuild.clientReport.schema.js';

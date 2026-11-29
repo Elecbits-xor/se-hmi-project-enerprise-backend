@@ -1,11 +1,15 @@
 import type {
   ClientQuoteFeedbackColumns,
+  ClientQuoteHistoryRow,
   ClientQuoteView,
   PublishedClientQuoteRow,
+  PublishedRevisionRow,
 } from './boxbuild.clientQuote.repository.js';
 import type {
   ClientQuoteFeedback,
+  ClientQuoteHistoryEntry,
   CustomerClientQuote,
+  CustomerClientQuoteRevision,
   VendorClientQuote,
 } from './boxbuild.clientQuote.schema.js';
 
@@ -52,6 +56,8 @@ export const toVendorClientQuote = (quote: ClientQuoteView): VendorClientQuote =
       ? { name: quote.approvedByName }
       : null,
   publishedRevision: quote.publishedRevision,
+  publishedRevisionNo:
+    quote.publishedRevision === null ? null : quote.publishedRevisionNo,
   publishedAt: quote.publishedAt ? quote.publishedAt.toISOString() : null,
   publishedBy:
     quote.publishedAt && quote.publishedByMembershipId
@@ -68,15 +74,42 @@ export const toVendorClientQuote = (quote: ClientQuoteView): VendorClientQuote =
   customerFeedback: toClientQuoteFeedback(quote),
 });
 
-/** One vendor's quote as the customer reads it — built from the published columns alone. */
+export const toClientQuoteHistoryEntry = (
+  entry: Omit<ClientQuoteHistoryRow, 'quoteId'>,
+): ClientQuoteHistoryEntry => ({
+  revisionNo: entry.revisionNo,
+  title: entry.title,
+  publishedAt: entry.publishedAt.toISOString(),
+  supersededAt: entry.supersededAt ? entry.supersededAt.toISOString() : null,
+});
+
+/** One vendor's quote as the customer reads it — built from the published columns alone, with
+ *  its published history (newest first) and the live publication's number. */
 export const toCustomerClientQuote = (
-  quote: PublishedClientQuoteRow,
+  quote: PublishedClientQuoteRow & { revisionNo: number },
+  history: ClientQuoteHistoryRow[],
 ): CustomerClientQuote => ({
   id: quote.id,
   vendorOrg: { id: quote.vendorOrgId, name: quote.vendorOrgName },
   title: quote.publishedTitle,
   revision: quote.publishedRevision,
+  revisionNo: quote.revisionNo,
   publishedAt: quote.publishedAt.toISOString(),
   data: quote.publishedData,
   feedback: toClientQuoteFeedback(quote),
+  history: history.map(toClientQuoteHistoryEntry),
+});
+
+/** One published revision read back by the customer. The current one shows the live feedback; a
+ *  superseded one the feedback kept with it when the next revision was published. */
+export const toCustomerClientQuoteRevision = (
+  row: PublishedRevisionRow,
+): CustomerClientQuoteRevision => ({
+  revision: {
+    ...toClientQuoteHistoryEntry(row),
+    data: row.data,
+    feedback: toClientQuoteFeedback(
+      row.supersededAt === null ? row.liveFeedback : row.archivedFeedback,
+    ),
+  },
 });
