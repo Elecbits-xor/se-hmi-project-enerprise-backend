@@ -10,8 +10,9 @@ import { resolveQuotingProject } from './boxbuild.quotes.service.js';
 
 /**
  * The box build requests whose JSON body is larger than the global limit, and how each is read: a
- * costing sheet create or save carries a whole costed BOM (~200 KB with its sourcing notes), and
- * an assembly SOP save a whole SOP with its photos inline (~260 KB).
+ * costing sheet create or save carries a whole costed BOM (~200 KB with its sourcing notes), an
+ * assembly SOP save a whole SOP with its photos inline (~260 KB), and a client report save a whole
+ * BOM analysis (~200 KB for 222 lines with their approved MPNs and datasheet links).
  *
  * The global parser in app.ts skips exactly these requests (`isLargeBoxBuildBody`), and the
  * vendor router reads each only after authentication, membership, the permission check and
@@ -30,6 +31,7 @@ const LARGE_BODIES: readonly { method: string; path: RegExp }[] = [
   { method: 'POST', path: new RegExp(`${PROJECT}/costing-sheets/?$`, 'i') },
   { method: 'PUT', path: new RegExp(`${PROJECT}/costing-sheets/[^/]+/?$`, 'i') },
   { method: 'PUT', path: new RegExp(`${PROJECT}/assembly-sop/?$`, 'i') },
+  { method: 'PUT', path: new RegExp(`${PROJECT}/client-reports/[^/]+/?$`, 'i') },
 ];
 
 /** Whether this request's body is parsed by its route, after the gates, instead of globally. */
@@ -60,9 +62,13 @@ export const sharedProjectGate: RequestHandler = async (req, _res, next) => {
 // Values and nesting a body may hold. A costing sheet at every list's maximum (1,000 BOM lines,
 // 500 cost-down proposals, …) is ~36,000 values, so its limit refuses nothing the schema would
 // accept. The Harmony ET6 SOP is ~3,500 values and a 200-step SOP of the same density ~13,000.
-// Neither nests deeper than 7.
+// Neither nests deeper than 7. A BOM analysis at every list's maximum (500 lines of 40 approved
+// MPNs each) is ~120,000 values, and one of 222 lines ~12,000; both nest 7 deep.
 const COSTING_SHAPE = { maxNodes: 40_000, maxDepth: 12 };
 const ASSEMBLY_SOP_SHAPE = { maxNodes: 15_000, maxDepth: 12 };
+const CLIENT_REPORT_SHAPE = { maxNodes: 150_000, maxDepth: 12 };
+// Fixed rather than configured: the report schemas bound the document, and this is their ceiling.
+const CLIENT_REPORT_BODY_LIMIT = '2mb';
 
 export const costingSheetJson: RequestHandler[] = [
   express.json({ limit: env.costingBodyLimit }),
@@ -72,4 +78,9 @@ export const costingSheetJson: RequestHandler[] = [
 export const assemblySopJson: RequestHandler[] = [
   express.json({ limit: env.assemblySopBodyLimit }),
   limitJsonShape(ASSEMBLY_SOP_SHAPE),
+];
+
+export const clientReportJson: RequestHandler[] = [
+  express.json({ limit: CLIENT_REPORT_BODY_LIMIT }),
+  limitJsonShape(CLIENT_REPORT_SHAPE),
 ];

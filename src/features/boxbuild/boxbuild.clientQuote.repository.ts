@@ -1,8 +1,20 @@
-import { and, asc, desc, eq, getTableColumns, isNotNull, max, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbClient } from '../../db/client.js';
 import {
   boxbuildClientQuoteEvents,
+  boxbuildClientQuotePublications,
   boxbuildClientQuotes,
   boxbuildProjects,
   memberships,
@@ -11,8 +23,9 @@ import {
   type BoxBuildClientQuoteRow,
   type NewBoxBuildClientQuote,
   type NewBoxBuildClientQuoteEvent,
+  type NewBoxBuildClientQuotePublication,
 } from '../../db/schema/index.js';
-import type { ClientQuoteDocument } from './boxbuild.clientQuote.schema.js';
+import type { AnyClientQuoteDocument } from './boxbuild.clientQuote.schema.js';
 
 /** A client quote row without either document — what a write locks, checks and returns. */
 export type ClientQuoteHeader = Omit<BoxBuildClientQuoteRow, 'data' | 'publishedData'>;
@@ -35,6 +48,8 @@ export type ClientQuoteView = Omit<BoxBuildClientQuoteRow, 'publishedData'> & {
   approvedByName: string | null;
   publishedByName: string | null;
   customerFeedbackByName: string | null;
+  // The live publication's number as the customer counts it; null while nothing is published.
+  publishedRevisionNo: number | null;
 };
 
 /** One vendor's PUBLISHED copy, as the customer reads it, with the customer's own feedback on
@@ -46,8 +61,46 @@ export type PublishedClientQuoteRow = ClientQuoteFeedbackColumns & {
   publishedTitle: string;
   publishedRevision: number;
   publishedAt: Date;
-  publishedData: ClientQuoteDocument;
+  publishedData: AnyClientQuoteDocument;
+  // The live publication's number; null only if the publication rows were ever out of step.
+  revisionNo: number | null;
 };
+
+/** One published revision of a quote, as the customer's history lists it. */
+export type ClientQuoteHistoryRow = {
+  quoteId: string;
+  revisionNo: number;
+  title: string;
+  publishedAt: Date;
+  supersededAt: Date | null;
+};
+
+/** One published revision as the customer reads it back, with both feedbacks it may show: the
+ *  one kept on the publication when it was superseded, and the quote's live one. */
+export type PublishedRevisionRow = Omit<ClientQuoteHistoryRow, 'quoteId'> & {
+  data: AnyClientQuoteDocument;
+  archivedFeedback: ClientQuoteFeedbackColumns;
+  liveFeedback: ClientQuoteFeedbackColumns;
+};
+
+/** The live publication of a quote, as a publish checks it. */
+export type LivePublication = { id: string; revisionNo: number; sourceRevision: number };
+
+/** What a new publication is written with; its document is copied from the quote in SQL. */
+export type NewClientQuotePublication = Omit<
+  NewBoxBuildClientQuotePublication,
+  'id' | 'data' | 'createdAt'
+>;
+
+/** The customer's feedback as it stood when its revision was superseded. */
+export type ArchivedClientQuoteFeedback = Pick<
+  BoxBuildClientQuoteRow,
+  | 'customerFeedback'
+  | 'customerFeedbackRevision'
+  | 'customerFeedbackVersion'
+  | 'customerFeedbackByMembershipId'
+  | 'customerFeedbackAt'
+>;
 
 /** A published quote the customer is saving feedback on, locked: what the save checks. */
 export type FeedbackTarget = {
@@ -55,8 +108,10 @@ export type FeedbackTarget = {
   projectId: string;
   vendorOrgId: string;
   publishedRevision: number;
-  publishedData: ClientQuoteDocument;
+  publishedData: AnyClientQuoteDocument;
   customerFeedbackVersion: number;
+  // Whether live feedback is stored; it is set and cleared with the feedback (a CHECK constraint).
+  customerFeedbackAt: Date | null;
 };
 
 /** What a feedback save writes: the rows, the published revision they speak of, the next version,
@@ -98,6 +153,19 @@ const publisher = alias(memberships, 'client_quote_publisher');
 const publisherUser = alias(users, 'client_quote_publisher_user');
 const feedbackAuthor = alias(memberships, 'client_quote_feedback_author');
 const feedbackAuthorUser = alias(users, 'client_quote_feedback_author_user');
+const archivedAuthor = alias(memberships, 'client_quote_archived_feedback_author');
+const archivedAuthorUser = alias(users, 'client_quote_archived_feedback_author_user');
+// The quote's live publication, joined beside the quote row.
+const livePublication = alias(
+  boxbuildClientQuotePublications,
+  'client_quote_live_publication',
+);
+const liveOn = (quoteId: typeof boxbuildClientQuotes.id) =>
+  and(
+    eq(livePublication.quoteId, quoteId),
+    isNull(livePublication.supersededAt),
+    isNull(livePublication.withdrawnAt),
+  );
 
 /**
  * Box build client quote data access — the only place the client quote tables are touched. Vendor
@@ -105,10 +173,12 @@ const feedbackAuthorUser = alias(users, 'client_quote_feedback_author_user');
  * another vendor's on the same project resolves to nothing. The customer read and the customer's
  * feedback save are scoped by the CUSTOMER org that owns the project and touch the published and
  * feedback columns only, so a working copy cannot reach a customer through them. The service has
- * already passed the project's gate.
+ * already passed the project's gate. The publications are the quote's: every write to them runs
+ * under the quote row's lock, and every customer read of them is scoped as the quote's is.
  */
 export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
   const quotes = boxbuildClientQuotes;
+  const publications = boxbuildClientQuotePublications;
   const scope = (projectId: string, vendorOrgId: string) =>
     and(eq(quotes.projectId, projectId), eq(quotes.vendorOrgId, vendorOrgId));
 
@@ -142,6 +212,7 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           approvedByName: approverUser.fullName,
           publishedByName: publisherUser.fullName,
           customerFeedbackByName: feedbackAuthorUser.fullName,
+          publishedRevisionNo: livePublication.revisionNo,
         })
         .from(quotes)
         .leftJoin(updater, eq(updater.id, quotes.updatedByMembershipId))
@@ -155,6 +226,7 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           eq(feedbackAuthor.id, quotes.customerFeedbackByMembershipId),
         )
         .leftJoin(feedbackAuthorUser, eq(feedbackAuthorUser.id, feedbackAuthor.userId))
+        .leftJoin(livePublication, liveOn(quotes.id))
         .where(scope(projectId, vendorOrgId))
         .limit(1);
       return rows[0];
@@ -306,6 +378,7 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           publishedAt: quotes.publishedAt,
           publishedData: quotes.publishedData,
           ...feedbackColumns,
+          revisionNo: livePublication.revisionNo,
         })
         .from(quotes)
         .innerJoin(
@@ -321,6 +394,7 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           eq(feedbackAuthor.id, quotes.customerFeedbackByMembershipId),
         )
         .leftJoin(feedbackAuthorUser, eq(feedbackAuthorUser.id, feedbackAuthor.userId))
+        .leftJoin(livePublication, liveOn(quotes.id))
         .where(and(eq(quotes.projectId, projectId), isNotNull(quotes.publishedData)))
         .orderBy(desc(quotes.publishedAt), asc(quotes.id));
       // The published columns are set and cleared together (a CHECK constraint), so this drops
@@ -355,6 +429,7 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
           publishedRevision: quotes.publishedRevision,
           publishedData: quotes.publishedData,
           customerFeedbackVersion: quotes.customerFeedbackVersion,
+          customerFeedbackAt: quotes.customerFeedbackAt,
         })
         .from(quotes)
         .innerJoin(
@@ -405,6 +480,235 @@ export const createBoxBuildClientQuoteRepository = (db: DbClient) => {
         .where(eq(quotes.id, quoteId))
         .limit(1);
       return row;
+    },
+
+    /** The quote's live publication: the newest neither superseded nor withdrawn. Undefined while
+     *  nothing is published. The caller holds the quote's lock. */
+    findLivePublication: async (
+      quoteId: string,
+    ): Promise<LivePublication | undefined> => {
+      const [row] = await db.orm
+        .select({
+          id: publications.id,
+          revisionNo: publications.revisionNo,
+          sourceRevision: publications.sourceRevision,
+        })
+        .from(publications)
+        .where(
+          and(
+            eq(publications.quoteId, quoteId),
+            isNull(publications.supersededAt),
+            isNull(publications.withdrawnAt),
+          ),
+        )
+        .orderBy(desc(publications.revisionNo))
+        .limit(1);
+      return row;
+    },
+
+    /** The highest number the quote's publications have reached; 0 before the first. */
+    lastPublicationNo: async (quoteId: string): Promise<number> => {
+      const [row] = await db.orm
+        .select({ revisionNo: max(publications.revisionNo) })
+        .from(publications)
+        .where(eq(publications.quoteId, quoteId));
+      return row?.revisionNo ?? 0;
+    },
+
+    /**
+     * Record a publish of a new revision. The document is copied from the quote's published copy
+     * in SQL, as the publish itself copies it, so it is not shipped to the server and back; the
+     * caller has just written that copy under the quote's lock.
+     */
+    insertPublication: async (values: NewClientQuotePublication): Promise<void> => {
+      await db.orm.insert(publications).values({
+        ...values,
+        data: sql`(SELECT ${quotes.publishedData} FROM ${quotes} WHERE ${quotes.id} = ${values.quoteId})`,
+      });
+    },
+
+    /** Re-date the live publication: the same revision published again. */
+    redatePublication: async (
+      publicationId: string,
+      publish: { publishedAt: Date; publishedByMembershipId: string },
+    ): Promise<void> => {
+      await db.orm
+        .update(publications)
+        .set(publish)
+        .where(eq(publications.id, publicationId));
+    },
+
+    supersedePublication: async (publicationId: string, at: Date): Promise<void> => {
+      await db.orm
+        .update(publications)
+        .set({ supersededAt: at })
+        .where(eq(publications.id, publicationId));
+    },
+
+    /** Stamp the quote's live publication withdrawn, when there is one. */
+    withdrawLivePublication: async (quoteId: string, at: Date): Promise<void> => {
+      await db.orm
+        .update(publications)
+        .set({ withdrawnAt: at })
+        .where(
+          and(
+            eq(publications.quoteId, quoteId),
+            isNull(publications.supersededAt),
+            isNull(publications.withdrawnAt),
+          ),
+        );
+    },
+
+    /**
+     * Keep the customer's feedback with the publication it was written on: the newest one of the
+     * revision it names, else the newest of all. False when the quote has no publication at all
+     * to hold it, and nothing is written.
+     */
+    archiveFeedback: async (
+      quoteId: string,
+      feedback: ArchivedClientQuoteFeedback,
+    ): Promise<boolean> => {
+      const [target] = await db.orm
+        .select({ id: publications.id })
+        .from(publications)
+        .where(eq(publications.quoteId, quoteId))
+        .orderBy(
+          desc(
+            sql`${publications.sourceRevision} = ${feedback.customerFeedbackRevision ?? -1}`,
+          ),
+          desc(publications.revisionNo),
+        )
+        .limit(1);
+      if (!target) return false;
+      await db.orm
+        .update(publications)
+        .set({
+          feedback: feedback.customerFeedback,
+          feedbackVersion: feedback.customerFeedbackVersion,
+          feedbackRevision: feedback.customerFeedbackRevision,
+          feedbackAt: feedback.customerFeedbackAt,
+          feedbackByMembershipId: feedback.customerFeedbackByMembershipId,
+        })
+        .where(eq(publications.id, target.id));
+      return true;
+    },
+
+    /** Clear the quote's live feedback, all but its version, which keeps counting saves. */
+    clearLiveFeedback: async (quoteId: string): Promise<void> => {
+      await db.orm
+        .update(quotes)
+        .set({
+          customerFeedback: null,
+          customerFeedbackRevision: null,
+          customerFeedbackAt: null,
+          customerFeedbackByMembershipId: null,
+        })
+        .where(eq(quotes.id, quoteId));
+    },
+
+    /** The published history of the given quotes, newest first, withdrawn revisions left out.
+     *  The caller passes quotes it has already scoped to the customer. */
+    listPublicationHistory: async (
+      quoteIds: string[],
+    ): Promise<ClientQuoteHistoryRow[]> => {
+      if (quoteIds.length === 0) return [];
+      return db.orm
+        .select({
+          quoteId: publications.quoteId,
+          revisionNo: publications.revisionNo,
+          title: publications.title,
+          publishedAt: publications.publishedAt,
+          supersededAt: publications.supersededAt,
+        })
+        .from(publications)
+        .where(
+          and(inArray(publications.quoteId, quoteIds), isNull(publications.withdrawnAt)),
+        )
+        .orderBy(asc(publications.quoteId), desc(publications.revisionNo));
+    },
+
+    /**
+     * One published revision of a quote on the customer's project, scoped as the list is: the
+     * project is the customer org's, and the quote is published there now — a withdrawn quote
+     * shows the customer none of its history. A withdrawn revision, an unknown number and
+     * another org's quote all resolve to nothing.
+     */
+    findPublishedRevision: async (
+      customerOrgId: string,
+      projectId: string,
+      quoteId: string,
+      revisionNo: number,
+    ): Promise<PublishedRevisionRow | undefined> => {
+      const [row] = await db.orm
+        .select({
+          revisionNo: publications.revisionNo,
+          title: publications.title,
+          publishedAt: publications.publishedAt,
+          supersededAt: publications.supersededAt,
+          data: publications.data,
+          archivedFeedback: publications.feedback,
+          archivedFeedbackRevision: publications.feedbackRevision,
+          archivedFeedbackVersion: publications.feedbackVersion,
+          archivedFeedbackByMembershipId: publications.feedbackByMembershipId,
+          archivedFeedbackAt: publications.feedbackAt,
+          archivedFeedbackByName: archivedAuthorUser.fullName,
+          ...feedbackColumns,
+        })
+        .from(publications)
+        .innerJoin(
+          quotes,
+          and(eq(quotes.id, publications.quoteId), isNotNull(quotes.publishedData)),
+        )
+        .innerJoin(
+          boxbuildProjects,
+          and(
+            eq(boxbuildProjects.id, quotes.projectId),
+            eq(boxbuildProjects.orgId, customerOrgId),
+          ),
+        )
+        .leftJoin(
+          feedbackAuthor,
+          eq(feedbackAuthor.id, quotes.customerFeedbackByMembershipId),
+        )
+        .leftJoin(feedbackAuthorUser, eq(feedbackAuthorUser.id, feedbackAuthor.userId))
+        .leftJoin(
+          archivedAuthor,
+          eq(archivedAuthor.id, publications.feedbackByMembershipId),
+        )
+        .leftJoin(archivedAuthorUser, eq(archivedAuthorUser.id, archivedAuthor.userId))
+        .where(
+          and(
+            eq(publications.quoteId, quoteId),
+            eq(quotes.projectId, projectId),
+            eq(publications.revisionNo, revisionNo),
+            isNull(publications.withdrawnAt),
+          ),
+        )
+        .limit(1);
+      if (!row) return undefined;
+      return {
+        revisionNo: row.revisionNo,
+        title: row.title,
+        publishedAt: row.publishedAt,
+        supersededAt: row.supersededAt,
+        data: row.data,
+        archivedFeedback: {
+          customerFeedback: row.archivedFeedback,
+          customerFeedbackRevision: row.archivedFeedbackRevision,
+          customerFeedbackVersion: row.archivedFeedbackVersion ?? 0,
+          customerFeedbackByMembershipId: row.archivedFeedbackByMembershipId,
+          customerFeedbackAt: row.archivedFeedbackAt,
+          customerFeedbackByName: row.archivedFeedbackByName,
+        },
+        liveFeedback: {
+          customerFeedback: row.customerFeedback,
+          customerFeedbackRevision: row.customerFeedbackRevision,
+          customerFeedbackVersion: row.customerFeedbackVersion,
+          customerFeedbackByMembershipId: row.customerFeedbackByMembershipId,
+          customerFeedbackAt: row.customerFeedbackAt,
+          customerFeedbackByName: row.customerFeedbackByName,
+        },
+      };
     },
   };
 };

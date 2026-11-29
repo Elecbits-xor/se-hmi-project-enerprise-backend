@@ -9,6 +9,7 @@ import { registerBillingDocs } from "../features/billing/billing.docs.js";
 import { registerBomDocs } from "../features/bom/bom.docs.js";
 import { registerBoxBuildDocs } from "../features/boxbuild/boxbuild.docs.js";
 import { registerBoxBuildClientQuoteDocs } from "../features/boxbuild/boxbuild.clientQuote.docs.js";
+import { registerBoxBuildClientReportDocs } from "../features/boxbuild/boxbuild.clientReport.docs.js";
 import { registerBoxBuildCostingDocs } from "../features/boxbuild/boxbuild.costing.docs.js";
 import { registerBoxBuildFilesDocs } from "../features/boxbuild/boxbuild.files.docs.js";
 import { registerBoxBuildIntakeDocs } from "../features/boxbuild/boxbuild.intake.docs.js";
@@ -115,6 +116,7 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildCostingDocs(registry);
   registerBoxBuildSopDocs(registry);
   registerBoxBuildClientQuoteDocs(registry);
+  registerBoxBuildClientReportDocs(registry);
   registerBoxBuildFilesDocs(registry);
   registerBoxBuildReviewsDocs(registry);
   registerBoxBuildQueriesDocs(registry);

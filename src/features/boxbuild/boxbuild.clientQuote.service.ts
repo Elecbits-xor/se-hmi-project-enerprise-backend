@@ -6,6 +6,7 @@ import type { RfqService } from '../rfq/rfq.service.js';
 import {
   toClientQuoteFeedback,
   toCustomerClientQuote,
+  toCustomerClientQuoteRevision,
   toVendorClientQuote,
 } from './boxbuild.clientQuote.dto.js';
 import type { ClientQuoteImportRunner } from './boxbuild.clientQuote.import.runner.js';
@@ -20,11 +21,13 @@ import type {
   ClientQuoteImport,
   ClientQuoteRevisionInput,
   CustomerClientQuoteList,
+  CustomerClientQuoteRevision,
   SaveClientQuoteFeedbackInput,
   SaveClientQuoteInput,
   VendorClientQuote,
   VendorClientQuoteResponse,
 } from './boxbuild.clientQuote.schema.js';
+import { clientQuoteRows, clientQuoteTables } from './boxbuild.clientQuote.tables.js';
 import type { BoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import { resolveQuotingProject } from './boxbuild.quotes.service.js';
 
@@ -62,6 +65,17 @@ const publishedQuoteNotFound = () =>
     code: 'BOXBUILD_CLIENT_QUOTE_NOT_FOUND',
   });
 
+/** The customer's 404 for a revision of the history: one answer for a withdrawn revision, an
+ *  unknown number, another org's quote and a quote no longer published. */
+const revisionNotFound = () =>
+  createError(
+    404,
+    'No published revision with this number exists for this client quote',
+    {
+      code: 'BOXBUILD_CLIENT_QUOTE_REVISION_NOT_FOUND',
+    },
+  );
+
 /** `version` is the feedback's version stored now. */
 const staleFeedback = (version: number) =>
   createError(
@@ -97,8 +111,10 @@ const staleQuote = (revision: number | null) =>
  * has ended. Every read and write is then scoped by the caller's VENDOR org.
  *
  * The customer reads published copies only, so what the customer sees changes only when the
- * vendor publishes or withdraws. The customer writes one thing, its feedback on a published copy,
- * which the vendor reads beside its working copy. Every write is one transaction that locks the
+ * vendor publishes or withdraws. Every publish of a new revision is kept as a numbered
+ * publication the customer can read back (revision 1, 2, …), and takes the customer's feedback on
+ * the one it replaces along with it. The customer writes one thing, its feedback on the published
+ * copy, which the vendor reads beside its working copy. Every write is one transaction that locks the
  * quote row first, checks the state it just read, and writes the change with its
  * `boxbuild_client_quote_events` row — the audit trail, there being no `audit_log` table. `db`
  * is a dependency for that reason.
@@ -284,15 +300,18 @@ export const createBoxBuildClientQuoteService = (deps: {
       return { created: false, quote: await writtenQuote(clientQuotes, actor) };
     });
 
+    const tables = clientQuoteTables(input.data);
     log.info(
       {
         quoteId: saved.quote.id,
         projectId: actor.projectId,
         vendorOrgId: actor.vendorOrgId,
         revision: saved.quote.revision,
-        columns: input.data.columns.length,
-        rows: input.data.rows.length,
-        nre: input.data.nre.length,
+        schemaVersion: input.data.schemaVersion,
+        tables: tables.length,
+        columns: tables.reduce((sum, table) => sum + table.columns.length, 0),
+        rows: tables.reduce((sum, table) => sum + table.rows.length, 0),
+        nre: tables.reduce((sum, table) => sum + table.nre.length, 0),
       },
       saved.created ? 'box build client quote created' : 'box build client quote saved',
     );
@@ -341,6 +360,11 @@ export const createBoxBuildClientQuoteService = (deps: {
    * revision the owner reviewed (`expectedRevision`, else 409 BOXBUILD_CLIENT_QUOTE_STALE), and
    * only once that revision is approved (else 409 BOXBUILD_CLIENT_QUOTE_NOT_APPROVED). Owners
    * only — enforced on the route, as forwarding a quote is.
+   *
+   * The publications follow in the same transaction. Re-publishing the live revision re-dates
+   * its publication. Any other revision supersedes the live publication, moves the customer's
+   * feedback onto the publication it was written on (clearing it on the quote, so the new
+   * revision starts without any), and is recorded as the next one.
    */
   const publishForVendor = async (
     actor: ClientQuoteActor,
@@ -368,42 +392,83 @@ export const createBoxBuildClientQuoteService = (deps: {
           },
         );
       }
-      const published = await clientQuotes.publishQuote(current.id, {
+      const publish = {
         publishedAt: new Date(),
         publishedByMembershipId: actor.membershipId,
-      });
+      };
+      const published = await clientQuotes.publishQuote(current.id, publish);
       if (!published) throw quoteNotFound();
+
+      const live = await clientQuotes.findLivePublication(current.id);
+      const redated = live !== undefined && live.sourceRevision === current.revision;
+      let revisionNo: number;
+      let feedbackArchived = false;
+      if (redated) {
+        await clientQuotes.redatePublication(live.id, publish);
+        revisionNo = live.revisionNo;
+      } else {
+        if (live) await clientQuotes.supersedePublication(live.id, publish.publishedAt);
+        if (current.customerFeedback !== null) {
+          feedbackArchived = await clientQuotes.archiveFeedback(current.id, current);
+          // Only a quote published before the history existed, and withdrawn since, has no
+          // publication to hold it: the feedback then stays where it is rather than be lost.
+          if (feedbackArchived) await clientQuotes.clearLiveFeedback(current.id);
+        }
+        revisionNo = (await clientQuotes.lastPublicationNo(current.id)) + 1;
+        await clientQuotes.insertPublication({
+          quoteId: current.id,
+          projectId: current.projectId,
+          vendorOrgId: current.vendorOrgId,
+          revisionNo,
+          sourceRevision: current.revision,
+          title: current.title,
+          ...publish,
+        });
+      }
       await clientQuotes.insertEvent(
         eventOf(
           published,
           'published',
           actor,
           current.publishedRevision === null
-            ? null
-            : `replaced revision ${current.publishedRevision}`,
+            ? `revision ${revisionNo}`
+            : `replaced revision ${current.publishedRevision}, revision ${revisionNo}`,
         ),
       );
       return {
         previousPublishedRevision: current.publishedRevision,
+        previousRevisionNo: live?.revisionNo ?? null,
+        revisionNo,
+        redated,
+        feedbackArchived,
+        feedbackKept: current.customerFeedback !== null && !feedbackArchived,
         quote: await writtenQuote(clientQuotes, actor),
       };
     });
 
+    const { quote, ...publication } = outcome;
     log.info(
       {
-        quoteId: outcome.quote.id,
+        quoteId: quote.id,
         projectId: actor.projectId,
         vendorOrgId: actor.vendorOrgId,
-        revision: outcome.quote.revision,
-        previousPublishedRevision: outcome.previousPublishedRevision,
+        revision: quote.revision,
+        ...publication,
       },
       'box build client quote published',
     );
-    return outcome.quote;
+    if (publication.feedbackKept) {
+      log.warn(
+        { quoteId: quote.id, revisionNo: publication.revisionNo },
+        'client quote feedback kept on the quote: no earlier publication to keep it with',
+      );
+    }
+    return quote;
   };
 
   /**
-   * Take the published copy back: the customer no longer sees this vendor's quote at all. The
+   * Take the published copy back: the customer no longer sees this vendor's quote at all, nor its
+   * history. Its live publication is stamped withdrawn and leaves that history for good. The
    * working copy and its approval stay. 409 BOXBUILD_CLIENT_QUOTE_NOT_PUBLISHED when nothing is
    * published — someone else withdrew it first, and the caller's view is out of date. Owners only,
    * as publishing is. Open after the relationship has ended (`resolveRetractableProject`).
@@ -423,6 +488,7 @@ export const createBoxBuildClientQuoteService = (deps: {
       }
       const withdrawn = await clientQuotes.withdrawQuote(current.id);
       if (!withdrawn) throw quoteNotFound();
+      await clientQuotes.withdrawLivePublication(current.id, new Date());
       await clientQuotes.insertEvent(
         eventOf(withdrawn, 'withdrawn', actor, `revision ${current.publishedRevision}`),
       );
@@ -496,11 +562,65 @@ export const createBoxBuildClientQuoteService = (deps: {
     const project = await projects.findProject(ctx.customerOrgId, ctx.projectId);
     if (!project) throw createError(404, 'Box build project not found');
     const rows = await repo.listPublished(ctx.customerOrgId, ctx.projectId);
+    const history = await repo.listPublicationHistory(rows.map((row) => row.id));
     log.debug(
-      { projectId: ctx.projectId, published: rows.length },
+      { projectId: ctx.projectId, published: rows.length, revisions: history.length },
       'published client quotes read by the customer',
     );
-    return { quotes: rows.map(toCustomerClientQuote) };
+    return {
+      quotes: rows.map((row) => {
+        const own = history.filter((entry) => entry.quoteId === row.id);
+        // Every publish writes its publication in the same transaction, and the migration
+        // numbered the quotes published before it, so this only guards the invariant.
+        if (row.revisionNo === null) {
+          log.error(
+            { quoteId: row.id, projectId: ctx.projectId },
+            'published client quote has no live publication',
+          );
+        }
+        return toCustomerClientQuote(
+          { ...row, revisionNo: row.revisionNo ?? own[0]?.revisionNo ?? 1 },
+          own,
+        );
+      }),
+    };
+  };
+
+  /**
+   * The customer's read of one revision from a published quote's history: the document as it
+   * was published then and the feedback given on it. Scoped as the list is — the caller org's
+   * project, and a quote published there now — and 404 BOXBUILD_CLIENT_QUOTE_REVISION_NOT_FOUND
+   * for anything else: a withdrawn revision, an unknown number, another org's quote.
+   */
+  const getPublishedRevisionForCustomer = async (ctx: {
+    customerOrgId: string;
+    projectId: string;
+    quoteId: string;
+    revisionNo: number;
+  }): Promise<CustomerClientQuoteRevision> => {
+    const row = await repo.findPublishedRevision(
+      ctx.customerOrgId,
+      ctx.projectId,
+      ctx.quoteId,
+      ctx.revisionNo,
+    );
+    if (!row) {
+      log.warn(
+        { projectId: ctx.projectId, quoteId: ctx.quoteId, revisionNo: ctx.revisionNo },
+        'client quote revision not found for the customer',
+      );
+      throw revisionNotFound();
+    }
+    log.debug(
+      {
+        projectId: ctx.projectId,
+        quoteId: ctx.quoteId,
+        revisionNo: ctx.revisionNo,
+        superseded: row.supersededAt !== null,
+      },
+      'client quote revision read by the customer',
+    );
+    return toCustomerClientQuoteRevision(row);
   };
 
   /**
@@ -526,11 +646,20 @@ export const createBoxBuildClientQuoteService = (deps: {
         actor.quoteId,
       );
       if (!quote) throw publishedQuoteNotFound();
-      if (input.expectedVersion !== quote.customerFeedbackVersion) {
+      // Publishing a new revision moves the feedback onto the old one and the customer then
+      // reads none, which they answer with version 0, while the stored version keeps counting.
+      // With no live feedback there is nothing to overwrite, so either is current.
+      const current =
+        quote.customerFeedbackAt === null
+          ? [0, quote.customerFeedbackVersion]
+          : [quote.customerFeedbackVersion];
+      if (!current.includes(input.expectedVersion)) {
         throw staleFeedback(quote.customerFeedbackVersion);
       }
 
-      const published = new Set(quote.publishedData.rows.map((row) => row.key));
+      const published = new Set(
+        clientQuoteRows(quote.publishedData).map((row) => row.key),
+      );
       const unknown = input.rows.flatMap((row, index) =>
         published.has(row.key)
           ? []
@@ -598,6 +727,7 @@ export const createBoxBuildClientQuoteService = (deps: {
     withdrawForVendor,
     deleteForVendor,
     listPublishedForCustomer,
+    getPublishedRevisionForCustomer,
     saveFeedbackForCustomer,
   };
 };

@@ -52,24 +52,62 @@ export const boundedRecord = <V extends z.ZodType>(
     z.record(key, value),
   );
 
+const requiredKeysOf = (shape: Record<string, z.ZodType>): string[] =>
+  Object.keys(shape).filter((key) => !shape[key]?.isOptional());
+
+/** The keys of `required` that `value` lacks, as ONE issue; false when it lacks none. */
+const reportMissingKeys = (
+  value: Record<string, unknown>,
+  required: readonly string[],
+  ctx: z.RefinementCtx,
+): boolean => {
+  const missing = required.filter((key) => !Object.hasOwn(value, key));
+  if (missing.length === 0) return false;
+  ctx.addIssue({
+    code: 'custom',
+    input: value,
+    message: `missing ${missing.join(', ')}`,
+  });
+  return true;
+};
+
 /**
  * `z.object(shape).strict()` that reports the required keys an object lacks as ONE issue, before
  * any value is parsed: an empty `{}` is one problem ("missing id, phase, …"), not one per key.
  */
 export const completeObject = <S extends Record<string, z.ZodType>>(shape: S) => {
-  const required = Object.keys(shape).filter((key) => !shape[key]?.isOptional());
-  return z.preprocess((value, ctx) => {
-    if (isPlainObject(value)) {
-      const missing = required.filter((key) => !Object.hasOwn(value, key));
-      if (missing.length > 0) {
-        ctx.addIssue({
-          code: 'custom',
-          input: value,
-          message: `missing ${missing.join(', ')}`,
-        });
-        return z.NEVER;
-      }
+  const required = requiredKeysOf(shape);
+  return z.preprocess(
+    (value, ctx) =>
+      isPlainObject(value) && reportMissingKeys(value, required, ctx) ? z.NEVER : value,
+    z.object(shape).strict(),
+  );
+};
+
+/**
+ * `z.discriminatedUnion(key, options)` that, as `completeObject` does, reports the keys the chosen
+ * option requires and the object lacks as ONE issue before any value is parsed. The options are
+ * strict objects (refinements allowed): their shapes name the keys, and their literal `key` is
+ * what picks one, which a `completeObject` cannot offer the union.
+ */
+export const completeDiscriminatedUnion = <
+  const Options extends readonly [z.ZodObject, ...z.ZodObject[]],
+>(
+  key: string,
+  options: Options,
+) => {
+  const required = new Map<unknown, string[]>();
+  for (const option of options) {
+    for (const value of option._zod.propValues?.[key] ?? []) {
+      required.set(value, requiredKeysOf(option.shape));
     }
-    return value;
-  }, z.object(shape).strict());
+  }
+  return z.preprocess(
+    (value, ctx) => {
+      if (!isPlainObject(value)) return value;
+      const keys = required.get(value[key]);
+      return keys && reportMissingKeys(value, keys, ctx) ? z.NEVER : value;
+    },
+    z.discriminatedUnion(key, options),
+  );
 };

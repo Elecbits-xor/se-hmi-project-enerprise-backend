@@ -13,7 +13,7 @@ import {
 // Type-only: the Zod schema is the one definition of what a client quote document holds, and a
 // second copy of the type here would be a second thing to keep in step with it.
 import type {
-  ClientQuoteDocument,
+  AnyClientQuoteDocument,
   StoredClientQuoteFeedback,
 } from '../../features/boxbuild/boxbuild.clientQuote.schema.js';
 import {
@@ -40,8 +40,10 @@ const STAGE_LIST = sql.raw(
  * published while the vendor works on the next revision.
  *
  * `customer_feedback_*` is the customer's side: their feedback on the published copy, a remark per
- * row, which the vendor reads. It outlives a withdraw and a republish — it says which revision it
- * was written against — and goes with the row on a delete.
+ * row, which the vendor reads. It outlives a withdraw and a re-dated publish — it says which
+ * revision it was written against — and goes with the row on a delete. Publishing a NEW revision
+ * moves it onto the publication it was written on (`boxbuild_client_quote_publications`) and
+ * clears it here, all but the version, which keeps counting.
  */
 export const boxbuildClientQuotes = pgTable(
   'boxbuild_client_quotes',
@@ -61,7 +63,7 @@ export const boxbuildClientQuotes = pgTable(
     // Counts saves: every save of the working copy is a new revision, and the optimistic
     // concurrency token approve, publish and the next save present.
     revision: integer('revision').notNull().default(1),
-    data: jsonb('data').$type<ClientQuoteDocument>().notNull(),
+    data: jsonb('data').$type<AnyClientQuoteDocument>().notNull(),
 
     // The approval of the current revision. Set by an approve, cleared by the next save.
     approvedRevision: integer('approved_revision'),
@@ -74,7 +76,7 @@ export const boxbuildClientQuotes = pgTable(
     // The published copy. All four are set together by a publish and cleared together by a
     // withdraw. The title is copied too: a rename after publishing is an unpublished change, and
     // the customer must not see it before it is published.
-    publishedData: jsonb('published_data').$type<ClientQuoteDocument>(),
+    publishedData: jsonb('published_data').$type<AnyClientQuoteDocument>(),
     publishedTitle: text('published_title'),
     publishedRevision: integer('published_revision'),
     // Set null on delete, as every member reference here: a departed member must not take the
@@ -180,7 +182,69 @@ export const boxbuildClientQuoteEvents = pgTable(
   ],
 );
 
+/**
+ * boxbuild_client_quote_publications — every copy of a quote the customer has been shown, one row
+ * per publish of a new revision, numbered 1..n per quote as the customer counts them
+ * (`revision_no`), beside the internal revision it copied (`source_revision`).
+ *
+ * The LIVE publication is the newest row neither superseded nor withdrawn; it exists exactly while
+ * the quote's `published_*` columns are set, and holds the same copy. Publishing a new revision
+ * supersedes it and takes the customer's feedback on it along (`feedback_*`, as it stood then), so
+ * an earlier revision can be read back with what was said about it. Re-publishing the live
+ * revision only re-dates it; withdrawing stamps it.
+ *
+ * `quote_id` is not a foreign key, as the events' is not: the history outlives a deleted quote
+ * (which can only be deleted once withdrawn). The project FK cascades, as everywhere here.
+ */
+export const boxbuildClientQuotePublications = pgTable(
+  'boxbuild_client_quote_publications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    quoteId: uuid('quote_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => boxbuildProjects.id, { onDelete: 'cascade' }),
+    vendorOrgId: uuid('vendor_org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    revisionNo: integer('revision_no').notNull(),
+    sourceRevision: integer('source_revision').notNull(),
+    title: text('title').notNull(),
+    data: jsonb('data').$type<AnyClientQuoteDocument>().notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
+    publishedByMembershipId: uuid('published_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    supersededAt: timestamp('superseded_at', { withTimezone: true }),
+    withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+    // The customer's feedback as it stood when this revision was superseded; null on the live
+    // one, whose feedback is the quote's own.
+    feedback: jsonb('feedback').$type<StoredClientQuoteFeedback>(),
+    feedbackVersion: integer('feedback_version'),
+    feedbackRevision: integer('feedback_revision'),
+    feedbackAt: timestamp('feedback_at', { withTimezone: true }),
+    feedbackByMembershipId: uuid('feedback_by_membership_id').references(
+      () => memberships.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('uq_boxbuild_client_quote_publications_revision').on(t.quoteId, t.revisionNo),
+    // One quote's history, newest first.
+    index('idx_boxbuild_client_quote_publications_quote').on(
+      t.quoteId,
+      t.revisionNo.desc(),
+    ),
+  ],
+);
+
 export type BoxBuildClientQuoteRow = typeof boxbuildClientQuotes.$inferSelect;
 export type NewBoxBuildClientQuote = typeof boxbuildClientQuotes.$inferInsert;
 export type BoxBuildClientQuoteEventRow = typeof boxbuildClientQuoteEvents.$inferSelect;
 export type NewBoxBuildClientQuoteEvent = typeof boxbuildClientQuoteEvents.$inferInsert;
+export type BoxBuildClientQuotePublicationRow =
+  typeof boxbuildClientQuotePublications.$inferSelect;
+export type NewBoxBuildClientQuotePublication =
+  typeof boxbuildClientQuotePublications.$inferInsert;

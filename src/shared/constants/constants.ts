@@ -755,6 +755,22 @@ export const BOX_BUILD_CLIENT_QUOTE_EVENT_KINDS = [
 export type BoxBuildClientQuoteEventKind =
   (typeof BOX_BUILD_CLIENT_QUOTE_EVENT_KINDS)[number];
 
+/**
+ * The reports a vendor publishes to the customer beside its client quote, one of each per
+ * (project, vendor org): the BOM analysis and the VA/VE proposal (boxbuild.clientReport.service.ts).
+ * Stored as the `kind` column and used as the path segment, so they stay URL-safe.
+ */
+export const BOX_BUILD_CLIENT_REPORT_KINDS = ['bom_analysis', 'vave'] as const;
+export type BoxBuildClientReportKind = (typeof BOX_BUILD_CLIENT_REPORT_KINDS)[number];
+
+/**
+ * The history line each client report change writes to `boxbuild_client_report_events`, in the
+ * same transaction as the change. A save publishes, so there is no separate `saved`.
+ */
+export const BOX_BUILD_CLIENT_REPORT_EVENT_KINDS = ['published', 'withdrawn'] as const;
+export type BoxBuildClientReportEventKind =
+  (typeof BOX_BUILD_CLIENT_REPORT_EVENT_KINDS)[number];
+
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups
 // on assembly_projects (or in a text column whose value set isn't settled yet), so
