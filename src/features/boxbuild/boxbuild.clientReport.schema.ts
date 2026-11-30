@@ -97,7 +97,13 @@ const fxRate = z.number().positive().max(1e6);
 const nonEmpty = <T>(list: T[]): boolean => list.length > 0;
 const NON_EMPTY = 'must hold at least one item';
 
-export const CLIENT_REPORT_PRICE_BASES = ['quoted', 'budgetary', 'none'] as const;
+// 'category': quoted as part of a whole cost head (packaging, overhead), not line by line.
+export const CLIENT_REPORT_PRICE_BASES = [
+  'quoted',
+  'budgetary',
+  'category',
+  'none',
+] as const;
 export const CLIENT_REPORT_PHASES = ['A', 'B', 'C'] as const;
 
 // Bounds a real BOM sits well inside: the one this was built for has 222 lines over 4 variants.
@@ -145,8 +151,12 @@ const bomLineSchema = completeObject({
     swsPct: percent.nullable(),
   }).nullable(),
   quoteStatus: text(200).nullable(),
-  // Whether the price is a quote in hand, a budgetary estimate, or there is none yet.
+  // Whether the price is a quote in hand, a budgetary estimate, part of a cost head's quote, or
+  // there is none yet.
   priceBasis: z.enum(CLIENT_REPORT_PRICE_BASES),
+  // The cost head a 'category' line is quoted in, e.g. "Packaging & Consumables". Optional, so
+  // analyses published before it existed still validate.
+  quotedIn: text(300).nullable().optional(),
   selected: completeObject({
     make: text(200).nullable(),
     mpn: text(200).nullable(),
@@ -190,7 +200,13 @@ const bomAnalysisObject = completeObject({
     annualSpendInr: money,
     alternatesAnnualSavingInr: money,
     byCategory: boundedArray(
-      completeObject({ category: text(200), lines: count, annualSpendInr: money }),
+      completeObject({
+        category: text(200),
+        lines: count,
+        annualSpendInr: money,
+        // What covers a category with no line spend of its own: the cost head it is quoted in.
+        quotedIn: text(300).nullable().optional(),
+      }),
       30,
     ),
     topCostDrivers: boundedArray(
