@@ -1,0 +1,2 @@
+ALTER TABLE "boxbuild_client_reports" DROP CONSTRAINT "boxbuild_client_reports_kind_valid";--> statement-breakpoint
+ALTER TABLE "boxbuild_client_reports" ADD CONSTRAINT "boxbuild_client_reports_kind_valid" CHECK ("boxbuild_client_reports"."kind" IN ('bom_analysis', 'vave', 'costing', 'benchmark', 'timeline'));

@@ -49,7 +49,7 @@ import {
  *   PUT  /projects/:projectId/client-quotes/:quoteId/feedback   { rows, expectedVersion }
  *
  * And the reports vendors have published beside their client quotes (BOM analysis, VA/VE,
- * costing, market benchmark):
+ * costing, market benchmark, project timeline):
  *
  *   GET  /projects/:projectId/client-reports
  *

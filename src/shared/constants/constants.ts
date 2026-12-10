@@ -757,15 +757,16 @@ export type BoxBuildClientQuoteEventKind =
 
 /**
  * The reports a vendor publishes to the customer beside its client quote, one of each per
- * (project, vendor org): the BOM analysis, the VA/VE proposal, the costing and the market
- * benchmark (boxbuild.clientReport.service.ts). Stored as the `kind` column and used as the path
- * segment, so they stay URL-safe.
+ * (project, vendor org): the BOM analysis, the VA/VE proposal, the costing, the market benchmark
+ * and the project timeline (boxbuild.clientReport.service.ts). Stored as the `kind` column and
+ * used as the path segment, so they stay URL-safe.
  */
 export const BOX_BUILD_CLIENT_REPORT_KINDS = [
   'bom_analysis',
   'vave',
   'costing',
   'benchmark',
+  'timeline',
 ] as const;
 export type BoxBuildClientReportKind = (typeof BOX_BUILD_CLIENT_REPORT_KINDS)[number];
 
