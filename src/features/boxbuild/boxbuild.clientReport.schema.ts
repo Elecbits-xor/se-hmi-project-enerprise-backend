@@ -7,9 +7,10 @@ import { z } from '../../shared/zod.js';
 
 /**
  * Box build client report schemas — the reports a vendor publishes to the customer beside its
- * client quote, one of each kind per (project, vendor org): the BOM analysis (`BomAnalysisV1`) and
- * the VA/VE proposal (`VaveV1`). A save stores the document whole and publishes it in the same
- * step; the reads are the vendor's and the customer's.
+ * client quote, one of each kind per (project, vendor org): the BOM analysis (`BomAnalysisV1`),
+ * the VA/VE proposal (`VaveV1`), the costing (`CostingV1`) and the market benchmark
+ * (`BenchmarkV1`). A save stores the document whole and publishes it in the same step; the reads
+ * are the vendor's and the customer's.
  *
  * The documents are what the customer's dashboard tabs render, prepared by the vendor from its
  * costing work. By design they hold no supplier names, competing quotes or supplier contacts:
@@ -336,9 +337,415 @@ export const vaveV1Schema = vaveObject.superRefine(checkVave).openapi('VaveV1');
 
 export type VaveV1 = z.infer<typeof vaveV1Schema>;
 
+/** Adds an issue at each entry whose `key` an earlier entry of the same list already holds: the
+ *  renderer keys rows by it, and other lists refer to entries by it. */
+const checkUniqueKeys = (
+  entries: readonly { key: string }[],
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void => {
+  const seen = new Set<string>();
+  entries.forEach((entry, index) => {
+    if (seen.has(entry.key)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [...path, index, 'key'],
+        message: `key "${entry.key}" is used more than once`,
+      });
+    }
+    seen.add(entry.key);
+  });
+};
+
+// ── Costing ─────────────────────────────────────────────────────────
+
+// Each part is rounded to the paisa on its own, so parts can drift from their rounded total by a
+// few paise; more than a rupee apart, one of them is wrong.
+const TOTAL_TOLERANCE_INR = 1;
+
+const costingObject = completeObject({
+  schemaVersion: z.literal(1),
+  currency: z.literal('INR'),
+  product: completeObject({
+    name: heading(200),
+    description: text(1000).nullable(),
+    annualVolume: count,
+    monthlyVolume: count.nullable(),
+  }),
+  // The unit price the tab leads with ("546", "at 10,000 a month") and the one it replaces.
+  headline: completeObject({
+    unitPriceInr: money,
+    volumeLabel: text(100),
+    previousUnitPriceInr: money.nullable(),
+    previousLabel: text(200).nullable(),
+  }),
+  // Cost-wise: what one unit costs at one volume, by cost head.
+  breakup: completeObject({
+    title: heading(200),
+    volumeLabel: text(100),
+    totalInr: money,
+    groups: boundedArray(
+      completeObject({
+        key,
+        label: heading(200),
+        note: text(500).nullable(),
+        items: boundedArray(
+          completeObject({
+            key,
+            label: heading(200),
+            amountInr: money,
+            note: text(500).nullable(),
+          }),
+          20,
+        ).refine(nonEmpty, NON_EMPTY),
+      }),
+      10,
+    ).refine(nonEmpty, NON_EMPTY),
+  }),
+  // Commodity-wise: the same unit by what is bought. Children only illustrate an item (its
+  // largest lines, say), so they need not add up to it.
+  commodities: completeObject({
+    title: heading(200),
+    basisNote: text(1000).nullable(),
+    totalInr: money,
+    items: boundedArray(
+      completeObject({
+        key,
+        label: heading(200),
+        amountInr: money,
+        note: text(500).nullable(),
+        children: boundedArray(
+          completeObject({
+            label: heading(200),
+            amountInr: money,
+            lines: count.nullable(),
+            note: text(500).nullable(),
+          }),
+          40,
+        ),
+      }),
+      20,
+    ).refine(nonEmpty, NON_EMPTY),
+  }),
+  // The unit price at each volume: a curve needs two points.
+  volumePricing: completeObject({
+    title: heading(200),
+    note: text(1000).nullable(),
+    points: boundedArray(
+      completeObject({ volume: count, unitPriceInr: money, label: text(100).nullable() }),
+      12,
+    ).refine((points) => points.length >= 2, 'must hold at least two points'),
+  }),
+  // From one unit price to another, step by step; each step's amount is what it saves.
+  priceBridge: completeObject({
+    title: heading(200),
+    fromLabel: text(200),
+    fromInr: money,
+    toLabel: text(200),
+    toInr: money,
+    steps: boundedArray(
+      completeObject({
+        label: heading(200),
+        amountInr: money,
+        note: text(500).nullable(),
+      }),
+      12,
+    ).refine(nonEmpty, NON_EMPTY),
+  }).nullable(),
+  volumeTimeline: completeObject({
+    title: heading(200),
+    note: text(1000).nullable(),
+    points: boundedArray(
+      completeObject({
+        volume: count,
+        leadTimeWeeks: z.number().min(0).max(520),
+        label: text(100).nullable(),
+      }),
+      12,
+    ).refine(nonEmpty, NON_EMPTY),
+  }).nullable(),
+  nre: completeObject({
+    title: heading(200),
+    totalInr: money,
+    amortisedOverUnits: count.nullable(),
+    items: boundedArray(
+      completeObject({
+        label: heading(200),
+        amountInr: money,
+        perUnitInr: money.nullable(),
+        note: text(500).nullable(),
+      }),
+      30,
+    ).refine(nonEmpty, NON_EMPTY),
+  }).nullable(),
+  notes: boundedArray(text(1000), 20),
+});
+
+type CostingShape = z.infer<typeof costingObject>;
+
+const checkTotal = (
+  total: number,
+  parts: number[],
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void => {
+  const sum = parts.reduce((acc, part) => acc + part, 0);
+  if (Math.abs(sum - total) > TOTAL_TOLERANCE_INR) {
+    ctx.addIssue({
+      code: 'custom',
+      path,
+      message: `is ${total} but its items sum to ${sum.toFixed(2)}; they must agree within ±${TOTAL_TOLERANCE_INR}`,
+    });
+  }
+};
+
+/** The tab shows each part as a share of its total, which only reads right when they agree, and
+ *  draws the volume curve left to right. */
+const checkCosting = (doc: CostingShape, ctx: z.RefinementCtx): void => {
+  const { breakup, commodities, volumePricing } = doc;
+  checkUniqueKeys(breakup.groups, ['breakup', 'groups'], ctx);
+  breakup.groups.forEach((group, index) =>
+    checkUniqueKeys(group.items, ['breakup', 'groups', index, 'items'], ctx),
+  );
+  checkTotal(
+    breakup.totalInr,
+    breakup.groups.flatMap((group) => group.items.map((item) => item.amountInr)),
+    ['breakup', 'totalInr'],
+    ctx,
+  );
+  checkUniqueKeys(commodities.items, ['commodities', 'items'], ctx);
+  checkTotal(
+    commodities.totalInr,
+    commodities.items.map((item) => item.amountInr),
+    ['commodities', 'totalInr'],
+    ctx,
+  );
+  volumePricing.points.forEach((point, index) => {
+    const previous = volumePricing.points[index - 1];
+    if (previous && point.volume <= previous.volume) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['volumePricing', 'points', index, 'volume'],
+        message: `must be greater than the previous point's volume (${previous.volume})`,
+      });
+    }
+  });
+};
+
+export const costingV1Schema = costingObject
+  .superRefine(checkCosting)
+  .openapi('CostingV1');
+
+export type CostingV1 = z.infer<typeof costingV1Schema>;
+
+// ── Market benchmark ────────────────────────────────────────────────
+
+// Where a device's figures come from. T: a teardown of the device; S: its spec sheet.
+export const CLIENT_REPORT_DEVICE_SOURCES = ['T', 'S'] as const;
+
+const MAX_DEVICES = 16;
+
+const benchmarkObject = completeObject({
+  schemaVersion: z.literal(1),
+  title: heading(300),
+  subtitle: text(500).nullable(),
+  preparedFor: text(200).nullable(),
+  // The day the market was read (YYYY-MM-DD): prices and listings move.
+  asOf: z.string().date(),
+  summary: completeObject({
+    intro: text(2000),
+    observations: boundedArray(
+      completeObject({ title: heading(300), detail: text(2000) }),
+      12,
+    ).refine(nonEmpty, NON_EMPTY),
+  }),
+  // How the evidence was gathered: each stream (teardown, spec sheets…) and what it captured.
+  methodology: boundedArray(
+    completeObject({ stream: heading(200), devices: text(500), captured: text(1000) }),
+    4,
+  ),
+  confidenceNote: text(1000).nullable(),
+  devices: boundedArray(
+    completeObject({
+      key,
+      name: heading(200),
+      origin: text(100),
+      rating: text(50),
+      energyMonitoring: text(100),
+      tag: z.enum(CLIENT_REPORT_DEVICE_SOURCES),
+      tier: text(100),
+      imageUrl: partImage.nullable(),
+    }),
+    MAX_DEVICES,
+  ).refine(nonEmpty, NON_EMPTY),
+  // Parameters down, devices across. Values are text as researched: "Yes", "2.4 GHz", "—".
+  comparisons: boundedArray(
+    completeObject({
+      key,
+      title: heading(300),
+      note: text(1000).nullable(),
+      deviceKeys: boundedArray(key, MAX_DEVICES).refine(nonEmpty, NON_EMPTY),
+      // One value per device, in `deviceKeys` order.
+      rows: boundedArray(
+        completeObject({
+          parameter: heading(200),
+          values: boundedArray(text(200), MAX_DEVICES),
+        }),
+        40,
+      ).refine(nonEmpty, NON_EMPTY),
+    }),
+    6,
+  ),
+  // Each price twice: as the researcher wrote it ("₹1,299", "15-20%") for the table, and as a
+  // number, where there is one, for the charts.
+  pricing: completeObject({
+    title: heading(300),
+    note: text(1000).nullable(),
+    rows: boundedArray(
+      completeObject({
+        device: heading(200),
+        mrp: text(100),
+        street: text(100),
+        discount: text(100),
+        channel: text(200),
+        position: text(100),
+        mrpInr: money.nullable(),
+        streetMinInr: money.nullable(),
+        streetMaxInr: money.nullable(),
+      }),
+      MAX_DEVICES,
+    ).refine(nonEmpty, NON_EMPTY),
+    tiers: boundedArray(
+      completeObject({
+        tier: heading(100),
+        band: text(100),
+        minInr: money.nullable(),
+        maxInr: money.nullable(),
+        examples: text(300),
+        features: text(500),
+      }),
+      8,
+    ),
+  }).nullable(),
+  bom: completeObject({
+    buildUp: boundedArray(
+      completeObject({
+        subsystem: text(100),
+        component: heading(300),
+        costInr: text(50),
+        minInr: money.nullable(),
+        maxInr: money.nullable(),
+        note: text(300).nullable(),
+      }),
+      40,
+    ),
+    byTier: boundedArray(
+      completeObject({
+        tier: heading(100),
+        configuration: text(300),
+        landedBomInr: text(50),
+        minInr: money.nullable(),
+        maxInr: money.nullable(),
+        devices: text(300),
+      }),
+      8,
+    ),
+    bridge: completeObject({
+      columns: boundedArray(heading(100), 4).refine(nonEmpty, NON_EMPTY),
+      rows: boundedArray(
+        completeObject({
+          element: heading(200),
+          values: boundedArray(text(50), 4),
+          note: text(300).nullable(),
+        }),
+        20,
+      ).refine(nonEmpty, NON_EMPTY),
+    }).nullable(),
+  }).nullable(),
+  regulatory: boundedArray(
+    completeObject({
+      standard: heading(200),
+      applicability: text(500),
+      status: text(500),
+    }),
+    12,
+  ),
+  observations: boundedArray(
+    completeObject({
+      section: heading(200),
+      points: boundedArray(text(1000), 12).refine(nonEmpty, NON_EMPTY),
+    }),
+    8,
+  ),
+  valueEngineering: boundedArray(
+    completeObject({
+      title: heading(300),
+      points: boundedArray(text(1000), 12).refine(nonEmpty, NON_EMPTY),
+    }),
+    6,
+  ),
+  product: completeObject({
+    name: heading(200),
+    tagline: text(300).nullable(),
+    features: boundedArray(text(200), 12),
+    imageUrl: partImage.nullable(),
+  }).nullable(),
+  // The full report: a document the customer downloads from its Documents by this id.
+  report: completeObject({
+    documentId: z.string().uuid(),
+    fileName: text(300),
+  }).nullable(),
+});
+
+type BenchmarkShape = z.infer<typeof benchmarkObject>;
+
+/** A comparison lays its values under its devices by position and names each device by key, so
+ *  a row one value short, or a key no device holds, would put a figure under the wrong device. */
+const checkBenchmark = (doc: BenchmarkShape, ctx: z.RefinementCtx): void => {
+  checkUniqueKeys(doc.devices, ['devices'], ctx);
+  checkUniqueKeys(doc.comparisons, ['comparisons'], ctx);
+  const devices = new Set(doc.devices.map((device) => device.key));
+  doc.comparisons.forEach((comparison, index) => {
+    const listed = new Set<string>();
+    comparison.deviceKeys.forEach((deviceKey, position) => {
+      const path = ['comparisons', index, 'deviceKeys', position];
+      if (!devices.has(deviceKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          path,
+          message: `"${deviceKey}" is not the key of a device in devices`,
+        });
+      } else if (listed.has(deviceKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          path,
+          message: `device "${deviceKey}" is listed more than once`,
+        });
+      }
+      listed.add(deviceKey);
+    });
+    const columns = comparison.deviceKeys.length;
+    comparison.rows.forEach((row, rowIndex) => {
+      if (row.values.length !== columns) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['comparisons', index, 'rows', rowIndex, 'values'],
+          message: `holds ${row.values.length} values; expected ${columns}, one per device in deviceKeys`,
+        });
+      }
+    });
+  });
+};
+
+export const benchmarkV1Schema = benchmarkObject
+  .superRefine(checkBenchmark)
+  .openapi('BenchmarkV1');
+
+export type BenchmarkV1 = z.infer<typeof benchmarkV1Schema>;
+
 /** A report's document; which one is said by the report's `kind`. */
 export const clientReportDataSchema = z
-  .union([bomAnalysisV1Schema, vaveV1Schema])
+  .union([bomAnalysisV1Schema, vaveV1Schema, costingV1Schema, benchmarkV1Schema])
   .openapi('ClientReportData');
 
 export type ClientReportData = z.infer<typeof clientReportDataSchema>;
@@ -367,10 +774,16 @@ export const saveBomAnalysisReportSchema = saveReportSchema(bomAnalysisV1Schema)
 );
 export const saveVaveReportSchema =
   saveReportSchema(vaveV1Schema).openapi('SaveVaveReport');
+export const saveCostingReportSchema =
+  saveReportSchema(costingV1Schema).openapi('SaveCostingReport');
+export const saveBenchmarkReportSchema =
+  saveReportSchema(benchmarkV1Schema).openapi('SaveBenchmarkReport');
 
 export type SaveClientReportInput =
   | z.infer<typeof saveBomAnalysisReportSchema>
-  | z.infer<typeof saveVaveReportSchema>;
+  | z.infer<typeof saveVaveReportSchema>
+  | z.infer<typeof saveCostingReportSchema>
+  | z.infer<typeof saveBenchmarkReportSchema>;
 
 /** The save body each kind is validated against, chosen by the path's `:kind`. */
 export const saveClientReportSchemas: Record<
@@ -379,6 +792,8 @@ export const saveClientReportSchemas: Record<
 > = {
   bom_analysis: saveBomAnalysisReportSchema,
   vave: saveVaveReportSchema,
+  costing: saveCostingReportSchema,
+  benchmark: saveBenchmarkReportSchema,
 };
 
 // ── Responses ───────────────────────────────────────────────────────
@@ -396,7 +811,7 @@ export const vendorClientReportSchema = z
     publishedBy: z.object({ name: z.string().nullable() }).nullable(),
     // When it was last saved. Withdrawing does not move it.
     updatedAt: z.string().datetime(),
-    // A `BomAnalysisV1` for `bom_analysis`, a `VaveV1` for `vave`.
+    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1` or `BenchmarkV1`.
     data: clientReportDataSchema,
   })
   .openapi('VendorClientReport');
@@ -424,7 +839,7 @@ export const customerClientReportSchema = z
     title: z.string(),
     revision: z.number().int(),
     publishedAt: z.string().datetime(),
-    // A `BomAnalysisV1` for `bom_analysis`, a `VaveV1` for `vave`.
+    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1` or `BenchmarkV1`.
     data: clientReportDataSchema,
   })
   .openapi('CustomerClientReport');

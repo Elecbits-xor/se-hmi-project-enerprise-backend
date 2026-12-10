@@ -51,7 +51,9 @@ export type {
   VendorClientQuoteResponse,
 } from './boxbuild.clientQuote.schema.js';
 export type {
+  BenchmarkV1,
   BomAnalysisV1,
+  CostingV1,
   CustomerClientReport,
   CustomerClientReportList,
   VaveV1,
