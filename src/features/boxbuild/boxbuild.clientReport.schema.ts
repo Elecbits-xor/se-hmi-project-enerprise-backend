@@ -8,9 +8,9 @@ import { z } from '../../shared/zod.js';
 /**
  * Box build client report schemas — the reports a vendor publishes to the customer beside its
  * client quote, one of each kind per (project, vendor org): the BOM analysis (`BomAnalysisV1`),
- * the VA/VE proposal (`VaveV1`), the costing (`CostingV1`) and the market benchmark
- * (`BenchmarkV1`). A save stores the document whole and publishes it in the same step; the reads
- * are the vendor's and the customer's.
+ * the VA/VE proposal (`VaveV1`), the costing (`CostingV1`), the market benchmark
+ * (`BenchmarkV1`) and the project timeline (`TimelineV1`). A save stores the document whole and
+ * publishes it in the same step; the reads are the vendor's and the customer's.
  *
  * The documents are what the customer's dashboard tabs render, prepared by the vendor from its
  * costing work. By design they hold no supplier names, competing quotes or supplier contacts:
@@ -53,14 +53,17 @@ const isHttpsUrl = (value: string): boolean => {
     return false;
   }
 };
-/** A datasheet link the customer opens: https only, so no page can be made to load another
- *  scheme from it. */
-const httpsUrl = z
-  .string()
-  .trim()
-  .max(1000)
-  .refine(withoutNul, NO_NUL)
-  .refine(isHttpsUrl, 'must be an https:// URL');
+/** A link the customer opens: https only, so no page can be made to load another scheme
+ *  from it. */
+const httpsLink = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine(withoutNul, NO_NUL)
+    .refine(isHttpsUrl, 'must be an https:// URL');
+/** A datasheet link. */
+const httpsUrl = httpsLink(1000);
 
 /*
  * A part's photo, shown small beside its MPN so an approved part and its alternate can be compared
@@ -337,14 +340,15 @@ export const vaveV1Schema = vaveObject.superRefine(checkVave).openapi('VaveV1');
 
 export type VaveV1 = z.infer<typeof vaveV1Schema>;
 
-/** Adds an issue at each entry whose `key` an earlier entry of the same list already holds: the
- *  renderer keys rows by it, and other lists refer to entries by it. */
+/** Adds an issue at each entry whose `key` an earlier entry already holds: the renderer keys rows
+ *  by it, and other lists refer to entries by it. Earlier means of the same list, or of any list
+ *  checked with the same `seen`, for keys unique across several lists. */
 const checkUniqueKeys = (
   entries: readonly { key: string }[],
   path: (string | number)[],
   ctx: z.RefinementCtx,
+  seen = new Set<string>(),
 ): void => {
-  const seen = new Set<string>();
   entries.forEach((entry, index) => {
     if (seen.has(entry.key)) {
       ctx.addIssue({
@@ -544,6 +548,305 @@ export type CostingV1 = z.infer<typeof costingV1Schema>;
 export const CLIENT_REPORT_DEVICE_SOURCES = ['T', 'S'] as const;
 
 const MAX_DEVICES = 16;
+const MAX_FEATURE_COLUMNS = 8;
+
+/*
+ * The unit cost review the benchmark carries: today's unit cost set against what it is measured
+ * from — an earlier figure it came down from, an earlier costing it rose from, the cost input
+ * prices alone would have reached, and what comparable products cost to build. Each block is null
+ * when the review does not cover it.
+ */
+const costReviewObject = completeObject({
+  title: heading(300),
+  subtitle: text(500).nullable(),
+  // The day the review was made (YYYY-MM-DD).
+  asOf: z.string().date(),
+  productName: heading(200),
+  // The cost the review leads with: "Unit cost today", 545.
+  currentLabel: text(200),
+  currentInr: money,
+  // One tile each; the page works out the current cost's difference from each.
+  references: boundedArray(
+    completeObject({
+      key,
+      label: heading(200),
+      amountInr: money,
+      note: text(500).nullable(),
+    }),
+    6,
+  ),
+  summary: boundedArray(text(2000), 6).refine(nonEmpty, NON_EMPTY),
+  // Down from an earlier figure to the current one; each row's amount is what it saved.
+  reduction: completeObject({
+    title: heading(300),
+    intro: text(2000).nullable(),
+    fromLabel: text(200),
+    fromInr: money,
+    toLabel: text(200),
+    toInr: money,
+    rows: boundedArray(
+      completeObject({
+        key,
+        label: heading(200),
+        amountInr: money,
+        detail: text(1000).nullable(),
+      }),
+      12,
+    ).refine(nonEmpty, NON_EMPTY),
+    // How the exercise was run.
+    steps: boundedArray(completeObject({ title: heading(200), detail: text(1000) }), 8),
+    nextSteps: text(2000).nullable(),
+  }).nullable(),
+  // Up from an earlier costing to the current one, by reason; each item's amount is what it
+  // added.
+  increase: completeObject({
+    title: heading(300),
+    intro: text(2000).nullable(),
+    fromLabel: text(200),
+    fromInr: money,
+    toLabel: text(200),
+    toInr: money,
+    groups: boundedArray(
+      completeObject({
+        key,
+        label: heading(200),
+        items: boundedArray(
+          completeObject({
+            key,
+            label: heading(200),
+            amountInr: money,
+            // What moved, and why it costs this product more.
+            moved: text(1000).nullable(),
+            why: text(1000).nullable(),
+          }),
+          12,
+        ).refine(nonEmpty, NON_EMPTY),
+      }),
+      6,
+    ).refine(nonEmpty, NON_EMPTY),
+  }).nullable(),
+  // What input prices alone would have made the earlier cost (`indexedInr`), against the actual.
+  marketIndex: completeObject({
+    title: heading(300),
+    intro: text(2000).nullable(),
+    baseLabel: text(200),
+    baseInr: money,
+    indexedLabel: text(200),
+    indexedInr: money,
+    actualLabel: text(200),
+    actualInr: money,
+    rows: boundedArray(
+      completeObject({
+        input: heading(200),
+        movement: text(300),
+        fullImpactInr: money,
+        // The part of the full impact the price carries; null, with a note, where another head
+        // carries it ("In metal").
+        inPriceInr: money.nullable(),
+        inPriceNote: text(200).nullable(),
+      }),
+      12,
+    ).refine(nonEmpty, NON_EMPTY),
+    // The total row's "in our price" wording.
+    totalInPriceNote: text(200).nullable(),
+    actions: boundedArray(completeObject({ title: heading(200), detail: text(1000) }), 6),
+    method: text(2000).nullable(),
+  }).nullable(),
+  // Each product's cost worked back from its retail price through `stepLabels` (GST, the
+  // marketplace's margin) to `costLabel`, and the own cost set against it.
+  costComparison: completeObject({
+    title: heading(300),
+    intro: text(2000).nullable(),
+    stepLabels: boundedArray(heading(100), 5),
+    costLabel: heading(100),
+    rows: boundedArray(
+      completeObject({
+        key,
+        product: heading(200),
+        retailInr: money.nullable(),
+        // Shown in place of a retail price: "Not retailed".
+        retailNote: text(100).nullable(),
+        // One per step label, in `stepLabels` order.
+        steps: boundedArray(money, 5),
+        productCostInr: money,
+        // The own cost against this product's, in percent: 2.2 is 2.2% above it.
+        vsOwnPercent: z.number().min(-100).max(1000).nullable(),
+        isOwn: z.boolean(),
+      }),
+      12,
+    ).refine(nonEmpty, NON_EMPTY),
+    notes: boundedArray(text(1000), 6),
+  }).nullable(),
+  // Features down, products across. Values are text as published: "Yes", "Not stated".
+  features: completeObject({
+    title: heading(300),
+    intro: text(2000).nullable(),
+    columns: boundedArray(
+      completeObject({ key, label: heading(100), isOwn: z.boolean() }),
+      MAX_FEATURE_COLUMNS,
+    ).refine((columns) => columns.length >= 2, 'must hold at least two columns'),
+    rows: boundedArray(
+      completeObject({
+        feature: heading(200),
+        // One per column, in `columns` order.
+        values: boundedArray(text(300), MAX_FEATURE_COLUMNS),
+      }),
+      30,
+    ).refine(nonEmpty, NON_EMPTY),
+    note: text(1000).nullable(),
+  }).nullable(),
+  advantages: completeObject({
+    title: heading(300),
+    intro: text(1000).nullable(),
+    items: boundedArray(
+      completeObject({ title: heading(200), detail: text(1500) }),
+      8,
+    ).refine(nonEmpty, NON_EMPTY),
+  }).nullable(),
+  sources: completeObject({
+    note: text(2000).nullable(),
+    items: boundedArray(
+      completeObject({
+        label: heading(300),
+        detail: text(500).nullable(),
+        // Published articles, whose addresses run longer than a datasheet's.
+        links: boundedArray(
+          completeObject({ label: text(300), url: httpsLink(2000) }),
+          4,
+        ),
+      }),
+      20,
+    ),
+  }).nullable(),
+});
+
+type CostReviewShape = z.infer<typeof costReviewObject>;
+
+/** A cost walked from one figure to another, as a waterfall draws it: its parts must close the
+ *  gap, or the last bar ends away from the figure it is labelled with. */
+const checkWalk = (
+  walk: { from: number; to: number; parts: number[]; direction: 'down' | 'up' },
+  names: { from: string; parts: string },
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void => {
+  const sum = walk.parts.reduce((acc, part) => acc + part, 0);
+  const reached = walk.direction === 'down' ? walk.from - sum : walk.from + sum;
+  if (Math.abs(reached - walk.to) > TOTAL_TOLERANCE_INR) {
+    const op = walk.direction === 'down' ? 'less' : 'plus';
+    ctx.addIssue({
+      code: 'custom',
+      path,
+      message: `is ${walk.to} but ${names.from} (${walk.from}) ${op} ${names.parts} (${sum.toFixed(2)}) comes to ${reached.toFixed(2)}; they must agree within ±${TOTAL_TOLERANCE_INR}`,
+    });
+  }
+};
+
+/** Adds an issue at each entry marked as the own product after the first: the page shades one. */
+const checkOneOwn = (
+  entries: readonly { isOwn: boolean }[],
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void => {
+  let own: number | null = null;
+  entries.forEach((entry, index) => {
+    if (!entry.isOwn) return;
+    if (own === null) {
+      own = index;
+      return;
+    }
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, index, 'isOwn'],
+      message: `is already true at index ${own}; at most one may be the own product`,
+    });
+  });
+};
+
+/** The waterfalls must land on the figures they are labelled with, and the tables lay values
+ *  under their columns by position. Paths are relative to `costReview`. */
+const checkCostReview = (review: CostReviewShape, ctx: z.RefinementCtx): void => {
+  const { reduction, increase, marketIndex, costComparison, features } = review;
+  checkUniqueKeys(review.references, ['references'], ctx);
+  if (reduction) {
+    checkUniqueKeys(reduction.rows, ['reduction', 'rows'], ctx);
+    checkWalk(
+      {
+        from: reduction.fromInr,
+        to: reduction.toInr,
+        parts: reduction.rows.map((row) => row.amountInr),
+        direction: 'down',
+      },
+      { from: 'fromInr', parts: "the rows' savings" },
+      ['reduction', 'toInr'],
+      ctx,
+    );
+  }
+  if (increase) {
+    checkUniqueKeys(increase.groups, ['increase', 'groups'], ctx);
+    const itemKeys = new Set<string>();
+    increase.groups.forEach((group, index) =>
+      checkUniqueKeys(group.items, ['increase', 'groups', index, 'items'], ctx, itemKeys),
+    );
+    checkWalk(
+      {
+        from: increase.fromInr,
+        to: increase.toInr,
+        parts: increase.groups.flatMap((group) =>
+          group.items.map((item) => item.amountInr),
+        ),
+        direction: 'up',
+      },
+      { from: 'fromInr', parts: "the items' increases" },
+      ['increase', 'toInr'],
+      ctx,
+    );
+  }
+  if (marketIndex) {
+    checkWalk(
+      {
+        from: marketIndex.baseInr,
+        to: marketIndex.indexedInr,
+        parts: marketIndex.rows.map((row) => row.fullImpactInr),
+        direction: 'up',
+      },
+      { from: 'baseInr', parts: "the rows' full impact" },
+      ['marketIndex', 'indexedInr'],
+      ctx,
+    );
+  }
+  if (costComparison) {
+    checkUniqueKeys(costComparison.rows, ['costComparison', 'rows'], ctx);
+    checkOneOwn(costComparison.rows, ['costComparison', 'rows'], ctx);
+    // The own product is the one not worked back from a retail price.
+    const steps = costComparison.stepLabels.length;
+    costComparison.rows.forEach((row, index) => {
+      if (!row.isOwn && row.steps.length !== steps) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['costComparison', 'rows', index, 'steps'],
+          message: `holds ${row.steps.length} steps; expected ${steps}, one per step label`,
+        });
+      }
+    });
+  }
+  if (features) {
+    checkUniqueKeys(features.columns, ['features', 'columns'], ctx);
+    checkOneOwn(features.columns, ['features', 'columns'], ctx);
+    const columns = features.columns.length;
+    features.rows.forEach((row, index) => {
+      if (row.values.length !== columns) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['features', 'rows', index, 'values'],
+          message: `holds ${row.values.length} values; expected ${columns}, one per column`,
+        });
+      }
+    });
+  }
+};
+
+const costReviewSchema = costReviewObject.superRefine(checkCostReview);
 
 const benchmarkObject = completeObject({
   schemaVersion: z.literal(1),
@@ -695,6 +998,9 @@ const benchmarkObject = completeObject({
     documentId: z.string().uuid(),
     fileName: text(300),
   }).nullable(),
+  // Optional as well as nullable: revisions published before it existed lack the key, and must
+  // still validate when saved again.
+  costReview: costReviewSchema.nullable().optional(),
 });
 
 type BenchmarkShape = z.infer<typeof benchmarkObject>;
@@ -743,9 +1049,127 @@ export const benchmarkV1Schema = benchmarkObject
 
 export type BenchmarkV1 = z.infer<typeof benchmarkV1Schema>;
 
+// ── Timeline ────────────────────────────────────────────────────────
+
+export const CLIENT_REPORT_TIMELINE_STATUSES = [
+  'done',
+  'in_progress',
+  'under_review',
+  'pending',
+  'planned',
+] as const;
+
+const timelineStatus = z.enum(CLIENT_REPORT_TIMELINE_STATUSES);
+// A day (YYYY-MM-DD), which sorts as text in calendar order.
+const isoDate = z.string().date();
+
+const timelineObject = completeObject({
+  schemaVersion: z.literal(1),
+  title: heading(300),
+  subtitle: text(500).nullable(),
+  // The day the status was read: the chart's "today" line.
+  asOf: isoDate,
+  // What the plan builds to (mass production), shaded on the chart as a band.
+  milestone: completeObject({
+    label: heading(200),
+    startDate: isoDate.nullable(),
+    endDate: isoDate,
+    volume: count.nullable(),
+    note: text(500).nullable(),
+  }).nullable(),
+  workstreams: boundedArray(
+    completeObject({
+      key,
+      title: heading(200),
+      status: timelineStatus,
+      note: text(1000).nullable(),
+      items: boundedArray(
+        completeObject({
+          key,
+          label: heading(300),
+          status: timelineStatus,
+          // A bar when both are set, a marker on `endDate` when only it is, and listed undated
+          // when neither is: the page never invents a date.
+          startDate: isoDate.nullable(),
+          endDate: isoDate.nullable(),
+          // The plan's own words, shown as written: "22–26 Dec", "End of December", "4–5 days".
+          dateLabel: text(100).nullable(),
+          duration: text(100).nullable(),
+          note: text(1000).nullable(),
+          steps: boundedArray(
+            completeObject({
+              label: heading(300),
+              status: timelineStatus.nullable(),
+              endDate: isoDate.nullable(),
+              dateLabel: text(100).nullable(),
+              duration: text(100).nullable(),
+              note: text(500).nullable(),
+            }),
+            12,
+          ),
+        }),
+        20,
+      ).refine(nonEmpty, NON_EMPTY),
+    }),
+    12,
+  ).refine(nonEmpty, NON_EMPTY),
+  notes: boundedArray(text(1000), 10),
+});
+
+type TimelineShape = z.infer<typeof timelineObject>;
+
+/** A start needs an end to draw a bar to, and cannot come after it. */
+const checkSpan = (
+  span: { startDate: string | null; endDate: string | null },
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void => {
+  if (span.startDate === null) return;
+  if (span.endDate === null) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, 'startDate'],
+      message: 'is set without an endDate; a single date goes in endDate',
+    });
+  } else if (span.startDate > span.endDate) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, 'startDate'],
+      message: `is after endDate (${span.endDate})`,
+    });
+  }
+};
+
+/** The chart keys its rows by item across every workstream, so an item key is unique in the
+ *  whole document, not only in its workstream. */
+const checkTimeline = (doc: TimelineShape, ctx: z.RefinementCtx): void => {
+  if (doc.milestone) checkSpan(doc.milestone, ['milestone'], ctx);
+  checkUniqueKeys(doc.workstreams, ['workstreams'], ctx);
+  const itemKeys = new Set<string>();
+  doc.workstreams.forEach((workstream, index) => {
+    const path = ['workstreams', index, 'items'];
+    checkUniqueKeys(workstream.items, path, ctx, itemKeys);
+    workstream.items.forEach((item, itemIndex) =>
+      checkSpan(item, [...path, itemIndex], ctx),
+    );
+  });
+};
+
+export const timelineV1Schema = timelineObject
+  .superRefine(checkTimeline)
+  .openapi('TimelineV1');
+
+export type TimelineV1 = z.infer<typeof timelineV1Schema>;
+
 /** A report's document; which one is said by the report's `kind`. */
 export const clientReportDataSchema = z
-  .union([bomAnalysisV1Schema, vaveV1Schema, costingV1Schema, benchmarkV1Schema])
+  .union([
+    bomAnalysisV1Schema,
+    vaveV1Schema,
+    costingV1Schema,
+    benchmarkV1Schema,
+    timelineV1Schema,
+  ])
   .openapi('ClientReportData');
 
 export type ClientReportData = z.infer<typeof clientReportDataSchema>;
@@ -778,12 +1202,15 @@ export const saveCostingReportSchema =
   saveReportSchema(costingV1Schema).openapi('SaveCostingReport');
 export const saveBenchmarkReportSchema =
   saveReportSchema(benchmarkV1Schema).openapi('SaveBenchmarkReport');
+export const saveTimelineReportSchema =
+  saveReportSchema(timelineV1Schema).openapi('SaveTimelineReport');
 
 export type SaveClientReportInput =
   | z.infer<typeof saveBomAnalysisReportSchema>
   | z.infer<typeof saveVaveReportSchema>
   | z.infer<typeof saveCostingReportSchema>
-  | z.infer<typeof saveBenchmarkReportSchema>;
+  | z.infer<typeof saveBenchmarkReportSchema>
+  | z.infer<typeof saveTimelineReportSchema>;
 
 /** The save body each kind is validated against, chosen by the path's `:kind`. */
 export const saveClientReportSchemas: Record<
@@ -794,6 +1221,7 @@ export const saveClientReportSchemas: Record<
   vave: saveVaveReportSchema,
   costing: saveCostingReportSchema,
   benchmark: saveBenchmarkReportSchema,
+  timeline: saveTimelineReportSchema,
 };
 
 // ── Responses ───────────────────────────────────────────────────────
@@ -811,7 +1239,8 @@ export const vendorClientReportSchema = z
     publishedBy: z.object({ name: z.string().nullable() }).nullable(),
     // When it was last saved. Withdrawing does not move it.
     updatedAt: z.string().datetime(),
-    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1` or `BenchmarkV1`.
+    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1` or
+    // `TimelineV1`.
     data: clientReportDataSchema,
   })
   .openapi('VendorClientReport');
@@ -839,7 +1268,8 @@ export const customerClientReportSchema = z
     title: z.string(),
     revision: z.number().int(),
     publishedAt: z.string().datetime(),
-    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1` or `BenchmarkV1`.
+    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1` or
+    // `TimelineV1`.
     data: clientReportDataSchema,
   })
   .openapi('CustomerClientReport');

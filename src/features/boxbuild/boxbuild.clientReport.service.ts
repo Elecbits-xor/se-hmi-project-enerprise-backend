@@ -45,9 +45,9 @@ const staleReport = (revision: number | null) =>
   });
 
 /**
- * Box build client reports: the BOM analysis, the VA/VE proposal, the costing and the market
- * benchmark a vendor shares with the customer beside its client quote, one of each kind per
- * (project, vendor org). Functions + DI.
+ * Box build client reports: the BOM analysis, the VA/VE proposal, the costing, the market
+ * benchmark and the project timeline a vendor shares with the customer beside its client quote,
+ * one of each kind per (project, vendor org). Functions + DI.
  *
  * Simpler than the client quote on purpose: there is no working copy and no approval. A save
  * stores the document and publishes it in one step, as revision + 1; a withdraw takes it back

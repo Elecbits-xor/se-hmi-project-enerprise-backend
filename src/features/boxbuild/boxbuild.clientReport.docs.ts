@@ -7,6 +7,7 @@ import {
   saveBenchmarkReportSchema,
   saveBomAnalysisReportSchema,
   saveCostingReportSchema,
+  saveTimelineReportSchema,
   saveVaveReportSchema,
   vendorClientReportListSchema,
   vendorClientReportResponseSchema,
@@ -45,8 +46,8 @@ const SAVE_DESCRIPTION =
   'key it does not name is refused, so nothing beyond these fields (no supplier names, ' +
   'competing quotes or supplier contacts) can be stored. Strings are trimmed and bounded and ' +
   'may not contain U+0000 or an unpaired surrogate; links are https:// only, at most 1000 ' +
-  'characters. The body is read after the permission and RFQ-share checks, up to 2 MB and ' +
-  '150,000 JSON values.';
+  "characters (2000 for a cost review's sources). The body is read after the permission and " +
+  'RFQ-share checks, up to 2 MB and 150,000 JSON values.';
 
 const saveResponses = {
   200: jsonResponse(
@@ -68,9 +69,10 @@ const saveResponses = {
 };
 
 /**
- * Swagger for box build client reports — the BOM analysis, VA/VE proposal, costing and market
- * benchmark a vendor publishes beside its client quote, and the customer's read of the published ones. The save is documented
- * once per kind, since each kind's document has its own schema.
+ * Swagger for box build client reports — the BOM analysis, VA/VE proposal, costing, market
+ * benchmark and project timeline a vendor publishes beside its client quote, and the customer's
+ * read of the published ones. The save is documented once per kind, since each kind's document
+ * has its own schema.
  */
 export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): void => {
   registry.registerPath({
@@ -80,10 +82,10 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
     summary: "List the vendor org's client reports on a box build project",
     description:
       "The org's reports on the project, at most one of each `kind` (`bom_analysis`, `vave`, " +
-      '`costing`, `benchmark`), published or withdrawn: each with its `revision` (sent back as ' +
-      '`expectedRevision`), `publishedAt` and `publishedBy` (null once withdrawn), `updatedAt` ' +
-      'and the document (`data`: a `BomAnalysisV1`, `VaveV1`, `CostingV1` or `BenchmarkV1`, by ' +
-      'kind). Gated by the RFQ share, as the client quote is.',
+      '`costing`, `benchmark`, `timeline`), published or withdrawn: each with its `revision` ' +
+      '(sent back as `expectedRevision`), `publishedAt` and `publishedBy` (null once withdrawn), ' +
+      '`updatedAt` and the document (`data`: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, ' +
+      '`BenchmarkV1` or `TimelineV1`, by kind). Gated by the RFQ share, as the client quote is.',
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -154,9 +156,40 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
       '`comparisons` (unique keys; 1-16 `deviceKeys`, each the key of a device and listed ' +
       'once; 1-40 rows, each with one value per device key), and `pricing`, `bom`, `product` ' +
       'and `report` (the full report as a document id), each null when absent; ≤ 12 ' +
-      'regulatory rows, ≤ 8 observation sections and ≤ 6 value-engineering ideas.',
+      'regulatory rows, ≤ 8 observation sections and ≤ 6 value-engineering ideas. ' +
+      '`costReview`, the unit cost review, may be absent (as in revisions saved before it ' +
+      'existed) or null. In it, money in INR: ≤ 6 `references` with unique keys and 1-6 ' +
+      'summary paragraphs; then `reduction`, `increase`, `marketIndex`, `costComparison`, ' +
+      '`features`, `advantages` and `sources`, each null when absent. Within ±1, the ' +
+      "`reduction` rows' savings take `fromInr` down to `toInr`, the `increase` items take " +
+      "`fromInr` up to `toInr`, and the `marketIndex` rows' `fullImpactInr` take `baseInr` up " +
+      'to `indexedInr`. Reduction row keys, increase group keys, increase item keys (across ' +
+      'its groups), comparison row keys and feature column keys are each unique. Every ' +
+      '`costComparison` row that is not `isOwn` holds one step per `stepLabels` entry, and ' +
+      'every `features` row one value per column (2-8 columns); at most one comparison row ' +
+      'and one feature column is `isOwn`.',
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveBenchmarkReportSchema) },
+    responses: saveResponses,
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${VENDOR_BASE}/timeline`,
+    tags: TAGS,
+    summary: 'Save and publish the project timeline report (owner)',
+    description:
+      `${SAVE_DESCRIPTION} \`data\` is a \`TimelineV1\`: the status date \`asOf\` (the ` +
+      'chart\'s "today"), the `milestone` the plan builds to (null when absent), 1-12 ' +
+      '`workstreams` with unique keys, each with 1-20 items, and ≤ 10 notes. An item key is ' +
+      'unique across the whole document. Statuses are `done`, `in_progress`, `under_review`, ' +
+      '`pending` or `planned`. Dates are YYYY-MM-DD: an item with `startDate` and `endDate` is ' +
+      'a bar, one with only `endDate` a milestone marker, and one with neither is undated; ' +
+      '`startDate` needs an `endDate` and may not come after it, on an item and on the ' +
+      "milestone. Each item has ≤ 12 `steps`, and keeps the plan's own wording in " +
+      '`dateLabel` and `duration`.',
+    security: SECURITY,
+    request: { params: projectParams, body: jsonBody(saveTimelineReportSchema) },
     responses: saveResponses,
   });
 
@@ -196,8 +229,8 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
       "Every PUBLISHED report on the caller org's project, newest publish first: its `kind`, " +
       'the vendor org, title, `revision`, `publishedAt` and the document (`data`: a ' +
       '`BomAnalysisV1` for `bom_analysis`, a `VaveV1` for `vave`, a `CostingV1` for `costing`, ' +
-      'a `BenchmarkV1` for `benchmark`). A withdrawn report is not listed. Read with the same ' +
-      'permission as the client quotes.',
+      'a `BenchmarkV1` for `benchmark`, a `TimelineV1` for `timeline`). A withdrawn report is ' +
+      'not listed. Read with the same permission as the client quotes.',
     security: SECURITY,
     request: { params: projectParams },
     responses: {

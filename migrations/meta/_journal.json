@@ -1534,6 +1534,13 @@
       "when": 1796887517929,
       "tag": "0217_add-costing-and-benchmark-client-report-kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1796892717191,
+      "tag": "0218_add-timeline-client-report-kind",
+      "breakpoints": true
     }
   ]
 }

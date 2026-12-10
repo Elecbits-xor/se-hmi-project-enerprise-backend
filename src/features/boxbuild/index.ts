@@ -56,6 +56,7 @@ export type {
   CostingV1,
   CustomerClientReport,
   CustomerClientReportList,
+  TimelineV1,
   VaveV1,
   VendorClientReport,
   VendorClientReportList,
