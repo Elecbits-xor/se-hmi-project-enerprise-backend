@@ -103,8 +103,9 @@ import { issueAssemblySopSchema, saveAssemblySopSchema } from './boxbuild.sop.sc
  *   POST   /projects/:projectId/client-quote/publish     { expectedRevision } — publish it (owner)
  *   POST   /projects/:projectId/client-quote/withdraw    take the published copy back (owner)
  *
- * And the CLIENT REPORTS shared beside it — the BOM analysis and the VA/VE proposal, one of each
- * kind per vendor org, published on save (boxbuild.clientReport.service.ts):
+ * And the CLIENT REPORTS shared beside it — the BOM analysis, the VA/VE proposal, the costing and
+ * the market benchmark, one of each kind per vendor org, published on save
+ * (boxbuild.clientReport.service.ts):
  *
  *   GET    /projects/:projectId/client-reports           { reports } — published or withdrawn
  *   PUT    /projects/:projectId/client-reports/:kind     save it whole and publish it (owner)

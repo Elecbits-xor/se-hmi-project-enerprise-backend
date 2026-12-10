@@ -4,7 +4,9 @@ import { z } from '../../shared/zod.js';
 import {
   clientReportKindSchema,
   customerClientReportListSchema,
+  saveBenchmarkReportSchema,
   saveBomAnalysisReportSchema,
+  saveCostingReportSchema,
   saveVaveReportSchema,
   vendorClientReportListSchema,
   vendorClientReportResponseSchema,
@@ -66,8 +68,8 @@ const saveResponses = {
 };
 
 /**
- * Swagger for box build client reports — the BOM analysis and VA/VE proposal a vendor publishes
- * beside its client quote, and the customer's read of the published ones. The save is documented
+ * Swagger for box build client reports — the BOM analysis, VA/VE proposal, costing and market
+ * benchmark a vendor publishes beside its client quote, and the customer's read of the published ones. The save is documented
  * once per kind, since each kind's document has its own schema.
  */
 export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): void => {
@@ -77,11 +79,11 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
     tags: TAGS,
     summary: "List the vendor org's client reports on a box build project",
     description:
-      "The org's reports on the project, at most one of each `kind` (`bom_analysis`, `vave`), " +
-      'published or withdrawn: each with its `revision` (sent back as `expectedRevision`), ' +
-      '`publishedAt` and `publishedBy` (null once withdrawn), `updatedAt` and the document ' +
-      '(`data`: a `BomAnalysisV1` or a `VaveV1`, by kind). Gated by the RFQ share, as the ' +
-      'client quote is.',
+      "The org's reports on the project, at most one of each `kind` (`bom_analysis`, `vave`, " +
+      '`costing`, `benchmark`), published or withdrawn: each with its `revision` (sent back as ' +
+      '`expectedRevision`), `publishedAt` and `publishedBy` (null once withdrawn), `updatedAt` ' +
+      'and the document (`data`: a `BomAnalysisV1`, `VaveV1`, `CostingV1` or `BenchmarkV1`, by ' +
+      'kind). Gated by the RFQ share, as the client quote is.',
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -122,6 +124,43 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
   });
 
   registry.registerPath({
+    method: 'put',
+    path: `${VENDOR_BASE}/costing`,
+    tags: TAGS,
+    summary: 'Save and publish the costing report (owner)',
+    description:
+      `${SAVE_DESCRIPTION} \`data\` is a \`CostingV1\`, money in INR: the product and the ` +
+      'headline unit price; the cost-wise `breakup` at one volume (1-10 groups of 1-20 items, ' +
+      'whose amounts sum to `totalInr` within ±1); the commodity-wise `commodities` (1-20 ' +
+      'items summing to `totalInr` within ±1, each with ≤ 40 children that are not summed); ' +
+      '`volumePricing` (2-12 points, volumes strictly ascending); and the optional ' +
+      '`priceBridge` (1-12 steps, each a saving), `volumeTimeline` (1-12 points of lead time) ' +
+      'and `nre` (1-30 items), each null when absent; ≤ 20 notes. Group keys, the item keys of ' +
+      'a group and commodity keys are each unique.',
+    security: SECURITY,
+    request: { params: projectParams, body: jsonBody(saveCostingReportSchema) },
+    responses: saveResponses,
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${VENDOR_BASE}/benchmark`,
+    tags: TAGS,
+    summary: 'Save and publish the market benchmark report (owner)',
+    description:
+      `${SAVE_DESCRIPTION} \`data\` is a \`BenchmarkV1\`: the summary (1-12 observations), ` +
+      '≤ 4 methodology streams, 1-16 `devices` with unique keys (tag T for a teardown, S for a ' +
+      'spec sheet; `imageUrl` an https:// link or a base64 PNG, JPEG or WebP data URI), ≤ 6 ' +
+      '`comparisons` (unique keys; 1-16 `deviceKeys`, each the key of a device and listed ' +
+      'once; 1-40 rows, each with one value per device key), and `pricing`, `bom`, `product` ' +
+      'and `report` (the full report as a document id), each null when absent; ≤ 12 ' +
+      'regulatory rows, ≤ 8 observation sections and ≤ 6 value-engineering ideas.',
+    security: SECURITY,
+    request: { params: projectParams, body: jsonBody(saveBenchmarkReportSchema) },
+    responses: saveResponses,
+  });
+
+  registry.registerPath({
     method: 'delete',
     path: `${VENDOR_BASE}/{kind}`,
     tags: TAGS,
@@ -156,8 +195,9 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
     description:
       "Every PUBLISHED report on the caller org's project, newest publish first: its `kind`, " +
       'the vendor org, title, `revision`, `publishedAt` and the document (`data`: a ' +
-      '`BomAnalysisV1` for `bom_analysis`, a `VaveV1` for `vave`). A withdrawn report is not ' +
-      'listed. Read with the same permission as the client quotes.',
+      '`BomAnalysisV1` for `bom_analysis`, a `VaveV1` for `vave`, a `CostingV1` for `costing`, ' +
+      'a `BenchmarkV1` for `benchmark`). A withdrawn report is not listed. Read with the same ' +
+      'permission as the client quotes.',
     security: SECURITY,
     request: { params: projectParams },
     responses: {

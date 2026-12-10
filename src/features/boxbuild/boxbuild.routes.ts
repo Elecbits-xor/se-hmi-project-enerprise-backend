@@ -48,7 +48,8 @@ import {
  *   GET  /projects/:projectId/client-quotes/:quoteId/revisions/:revisionNo   one from its history
  *   PUT  /projects/:projectId/client-quotes/:quoteId/feedback   { rows, expectedVersion }
  *
- * And the reports vendors have published beside their client quotes (BOM analysis, VA/VE):
+ * And the reports vendors have published beside their client quotes (BOM analysis, VA/VE,
+ * costing, market benchmark):
  *
  *   GET  /projects/:projectId/client-reports
  *

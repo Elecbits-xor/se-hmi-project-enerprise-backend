@@ -1527,6 +1527,13 @@
       "when": 1795967781427,
       "tag": "0216_backfill-boxbuild-client-quote-publications",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1796887517929,
+      "tag": "0217_add-costing-and-benchmark-client-report-kinds",
+      "breakpoints": true
     }
   ]
 }
