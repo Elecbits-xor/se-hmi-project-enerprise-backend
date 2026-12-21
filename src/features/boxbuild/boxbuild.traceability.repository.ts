@@ -288,14 +288,19 @@ export const createBoxBuildTraceabilityRepository = (db: DbClient) => {
       cartonId: string,
     ): Promise<TraceCartonView | undefined> => {
       const [row] = await db.orm
-        .select({
-          ...getTableColumns(cartons),
-          unitsRecorded: sql<number>`(select count(*)::int from ${units} where ${units.projectId} = ${cartons.projectId} and ${units.cartonId} = ${cartons.cartonId})`,
-        })
+        .select()
         .from(cartons)
         .where(and(eq(cartons.projectId, projectId), eq(cartons.cartonId, cartonId)))
         .limit(1);
-      return row;
+      if (!row) return undefined;
+      // A separate count, not a correlated subquery in the select list: Drizzle leaves a
+      // single-table select's columns unqualified there, so the subquery would compare the units
+      // table with itself and count every project's units.
+      const [recorded] = await db.orm
+        .select({ n: count() })
+        .from(units)
+        .where(and(eq(units.projectId, projectId), eq(units.cartonId, cartonId)));
+      return { ...row, unitsRecorded: recorded?.n ?? 0 };
     },
 
     countUnitsByStatus: async (
@@ -328,7 +333,11 @@ export const createBoxBuildTraceabilityRepository = (db: DbClient) => {
       return result;
     },
 
-    /** The cartons by the invoice they left on, with the traced units in them. */
+    /**
+     * The cartons by the invoice they left on, with the traced units in them. A carton with no
+     * invoice counts only while it holds units: a label superseded by a re-print holds none and
+     * shipped nothing, so it is no dispatch.
+     */
     listDispatches: async (projectId: string): Promise<TraceDispatchRow[]> => {
       // Raw SQL: a grouped aggregate over a joined per-carton count.
       const result = await db.query<TraceDispatchRow>(
@@ -344,6 +353,7 @@ export const createBoxBuildTraceabilityRepository = (db: DbClient) => {
                  GROUP BY carton_id
            ) u ON u.carton_id = c.carton_id
           WHERE c.project_id = $1
+            AND (c.dispatch_invoice IS NOT NULL OR u.n IS NOT NULL)
           GROUP BY c.dispatch_invoice, c.dispatched_on
           ORDER BY c.dispatched_on NULLS LAST, c.dispatch_invoice NULLS LAST`,
         [projectId],
