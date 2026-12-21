@@ -11,8 +11,10 @@ import { resolveQuotingProject } from './boxbuild.quotes.service.js';
 /**
  * The box build requests whose JSON body is larger than the global limit, and how each is read: a
  * costing sheet create or save carries a whole costed BOM (~200 KB with its sourcing notes), an
- * assembly SOP save a whole SOP with its photos inline (~260 KB), and a client report save a whole
- * BOM analysis (~200 KB for 222 lines with their approved MPNs and datasheet links).
+ * assembly SOP save a whole SOP with its photos inline (~260 KB), a client report save a whole
+ * BOM analysis (~200 KB for 222 lines with their approved MPNs and datasheet links), a vendor
+ * record save a whole document index (~1.5 MB for 4,000 files), and a trace batch up to 500
+ * units with their station results (~2.1 MB at 30 stations) or 1,000 cartons.
  *
  * The global parser in app.ts skips exactly these requests (`isLargeBoxBuildBody`), and the
  * vendor router reads each only after authentication, membership, the permission check and
@@ -32,6 +34,11 @@ const LARGE_BODIES: readonly { method: string; path: RegExp }[] = [
   { method: 'PUT', path: new RegExp(`${PROJECT}/costing-sheets/[^/]+/?$`, 'i') },
   { method: 'PUT', path: new RegExp(`${PROJECT}/assembly-sop/?$`, 'i') },
   { method: 'PUT', path: new RegExp(`${PROJECT}/client-reports/[^/]+/?$`, 'i') },
+  { method: 'PUT', path: new RegExp(`${PROJECT}/vendor-records/[^/]+/?$`, 'i') },
+  {
+    method: 'PUT',
+    path: new RegExp(`${PROJECT}/traceability/(?:cartons|units)/?$`, 'i'),
+  },
 ];
 
 /** Whether this request's body is parsed by its route, after the gates, instead of globally. */
@@ -78,6 +85,25 @@ export const costingSheetJson: RequestHandler[] = [
 export const assemblySopJson: RequestHandler[] = [
   express.json({ limit: env.assemblySopBodyLimit }),
   limitJsonShape(ASSEMBLY_SOP_SHAPE),
+];
+
+// A document index at its maximum (4,000 files of 11 values) is ~50,000 values and a sourcing
+// record ~60,000; a trace batch at its maximum (500 units of 30 stations) ~110,000.
+const VENDOR_RECORD_SHAPE = { maxNodes: 100_000, maxDepth: 12 };
+const TRACE_BATCH_SHAPE = { maxNodes: 120_000, maxDepth: 8 };
+const VENDOR_RECORD_BODY_LIMIT = '4mb';
+// 500 units through 30 stations measures ~2.1 MB, so a batch sized by the unit limit alone must
+// still fit; the shape limit, not the bytes, is what bounds the parse work.
+const TRACE_BATCH_BODY_LIMIT = '4mb';
+
+export const vendorRecordJson: RequestHandler[] = [
+  express.json({ limit: VENDOR_RECORD_BODY_LIMIT }),
+  limitJsonShape(VENDOR_RECORD_SHAPE),
+];
+
+export const traceBatchJson: RequestHandler[] = [
+  express.json({ limit: TRACE_BATCH_BODY_LIMIT }),
+  limitJsonShape(TRACE_BATCH_SHAPE),
 ];
 
 export const clientReportJson: RequestHandler[] = [

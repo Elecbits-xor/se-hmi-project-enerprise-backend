@@ -18,6 +18,8 @@ import { registerBoxBuildQueriesDocs } from "../features/boxbuild/boxbuild.queri
 import { registerBoxBuildQuotesDocs } from "../features/boxbuild/boxbuild.quotes.docs.js";
 import { registerBoxBuildReviewsDocs } from "../features/boxbuild/boxbuild.reviews.docs.js";
 import { registerBoxBuildSopDocs } from "../features/boxbuild/boxbuild.sop.docs.js";
+import { registerBoxBuildTraceabilityDocs } from "../features/boxbuild/boxbuild.traceability.docs.js";
+import { registerBoxBuildVendorRecordDocs } from "../features/boxbuild/boxbuild.vendorRecord.docs.js";
 import { registerChatDocs } from "../features/chat/index.js";
 import { registerSourcingDocs } from "../features/sourcing/sourcing.docs.js";
 import { registerContainersDocs } from "../features/containers/index.js";
@@ -117,6 +119,8 @@ export const buildOpenApiDocument = () => {
   registerBoxBuildSopDocs(registry);
   registerBoxBuildClientQuoteDocs(registry);
   registerBoxBuildClientReportDocs(registry);
+  registerBoxBuildVendorRecordDocs(registry);
+  registerBoxBuildTraceabilityDocs(registry);
   registerBoxBuildFilesDocs(registry);
   registerBoxBuildReviewsDocs(registry);
   registerBoxBuildQueriesDocs(registry);

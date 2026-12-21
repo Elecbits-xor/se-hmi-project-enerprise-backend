@@ -757,9 +757,10 @@ export type BoxBuildClientQuoteEventKind =
 
 /**
  * The reports a vendor publishes to the customer beside its client quote, one of each per
- * (project, vendor org): the BOM analysis, the VA/VE proposal, the costing, the market benchmark
- * and the project timeline (boxbuild.clientReport.service.ts). Stored as the `kind` column and
- * used as the path segment, so they stay URL-safe.
+ * (project, vendor org): the BOM analysis, the VA/VE proposal, the costing, the market benchmark,
+ * the project timeline, and the record of a build already made — its as-built BOM and its
+ * production record (boxbuild.clientReport.service.ts). Stored as the `kind` column and used as
+ * the path segment, so they stay URL-safe.
  */
 export const BOX_BUILD_CLIENT_REPORT_KINDS = [
   'bom_analysis',
@@ -767,6 +768,8 @@ export const BOX_BUILD_CLIENT_REPORT_KINDS = [
   'costing',
   'benchmark',
   'timeline',
+  'bom_record',
+  'production_record',
 ] as const;
 export type BoxBuildClientReportKind = (typeof BOX_BUILD_CLIENT_REPORT_KINDS)[number];
 
@@ -777,6 +780,62 @@ export type BoxBuildClientReportKind = (typeof BOX_BUILD_CLIENT_REPORT_KINDS)[nu
 export const BOX_BUILD_CLIENT_REPORT_EVENT_KINDS = ['published', 'withdrawn'] as const;
 export type BoxBuildClientReportEventKind =
   (typeof BOX_BUILD_CLIENT_REPORT_EVENT_KINDS)[number];
+
+/**
+ * The vendor's own records of a box build, which the customer never reads: the sourcing journey,
+ * with its suppliers, prices and customs papers, and the index of every source document
+ * (boxbuild.vendorRecord.service.ts). One of each per (project, vendor org); stored as the `kind`
+ * column and used as the path segment.
+ */
+export const BOX_BUILD_VENDOR_RECORD_KINDS = ['sourcing', 'documents'] as const;
+export type BoxBuildVendorRecordKind = (typeof BOX_BUILD_VENDOR_RECORD_KINDS)[number];
+
+/**
+ * Where one unit stands in the traced build (boxbuild.traceability.service.ts). A unit that
+ * left the line is `dispatched`; one boxed and waiting, `packed`; one still moving through the
+ * stations, `in_progress`; one that stopped on a failure, `failed`; one written off, `scrapped`.
+ */
+export const BOX_BUILD_TRACE_UNIT_STATUSES = [
+  'dispatched',
+  'packed',
+  'in_progress',
+  'failed',
+  'scrapped',
+] as const;
+export type BoxBuildTraceUnitStatus = (typeof BOX_BUILD_TRACE_UNIT_STATUSES)[number];
+
+/**
+ * A unit's result at one station: tested `pass` or `fail`; `done` for a step with no verdict (a
+ * flash, a label print); `pending` when the station has no record of it yet; `skipped` when the
+ * step does not apply to it.
+ */
+export const BOX_BUILD_TRACE_STAGE_STATUSES = [
+  'pass',
+  'fail',
+  'done',
+  'pending',
+  'skipped',
+] as const;
+export type BoxBuildTraceStageStatus = (typeof BOX_BUILD_TRACE_STAGE_STATUSES)[number];
+
+/** How a project was closed without the platform's production flow; one way for now. */
+export const BOX_BUILD_CLOSURE_MODES = ['executed_offline'] as const;
+export type BoxBuildClosureMode = (typeof BOX_BUILD_CLOSURE_MODES)[number];
+
+/**
+ * The history line each change to a build's record writes to `boxbuild_record_events`, in the
+ * same transaction as the change: a vendor record saved, the traced stations set, a batch of
+ * cartons or of units saved, the project closed.
+ */
+export const BOX_BUILD_RECORD_EVENT_KINDS = [
+  'vendor_record_saved',
+  'trace_setup_saved',
+  'trace_cartons_saved',
+  'trace_units_saved',
+  'closure_saved',
+  'closure_withdrawn',
+] as const;
+export type BoxBuildRecordEventKind = (typeof BOX_BUILD_RECORD_EVENT_KINDS)[number];
 
 // --- PCB assembly ----------------------------------------------------------
 // Option sets for the New PCB Assembly form. All of these live inside jsonb groups

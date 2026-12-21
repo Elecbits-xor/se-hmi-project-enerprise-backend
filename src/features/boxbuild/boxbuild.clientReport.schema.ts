@@ -9,8 +9,10 @@ import { z } from '../../shared/zod.js';
  * Box build client report schemas — the reports a vendor publishes to the customer beside its
  * client quote, one of each kind per (project, vendor org): the BOM analysis (`BomAnalysisV1`),
  * the VA/VE proposal (`VaveV1`), the costing (`CostingV1`), the market benchmark
- * (`BenchmarkV1`) and the project timeline (`TimelineV1`). A save stores the document whole and
- * publishes it in the same step; the reads are the vendor's and the customer's.
+ * (`BenchmarkV1`), the project timeline (`TimelineV1`), and for a build already made its
+ * as-built BOM (`BomRecordV1`) and production record (`ProductionRecordV1`). A save stores the
+ * document whole and publishes it in the same step; the reads are the vendor's and the
+ * customer's.
  *
  * The documents are what the customer's dashboard tabs render, prepared by the vendor from its
  * costing work. By design they hold no supplier names, competing quotes or supplier contacts:
@@ -29,7 +31,7 @@ const isWellFormed = (value: string): boolean => !/\p{Cs}/u.test(value);
 const NOT_WELL_FORMED = 'must not contain an unpaired surrogate (malformed UTF-16)';
 
 /** Text that may be empty: a BOM line's fields come from the customer's BOM as written. */
-const text = (max: number) =>
+export const text = (max: number) =>
   z
     .string()
     .trim()
@@ -37,7 +39,7 @@ const text = (max: number) =>
     .refine(withoutNul, NO_NUL)
     .refine(isWellFormed, NOT_WELL_FORMED);
 /** A heading: trimmed, and never blank. */
-const heading = (max: number) =>
+export const heading = (max: number) =>
   z
     .string()
     .trim()
@@ -55,7 +57,7 @@ const isHttpsUrl = (value: string): boolean => {
 };
 /** A link the customer opens: https only, so no page can be made to load another scheme
  *  from it. */
-const httpsLink = (max: number) =>
+export const httpsLink = (max: number) =>
   z
     .string()
     .trim()
@@ -82,7 +84,7 @@ const partImage = z
     'must be an https:// URL or a base64 PNG, JPEG or WebP data URI',
   );
 
-const key = z
+export const key = z
   .string()
   .regex(/^[a-z0-9-]{1,60}$/, 'must be 1 to 60 lower-case letters, digits or hyphens');
 
@@ -90,16 +92,16 @@ const key = z
 // the renderer as a 300-digit number.
 const MAX_AMOUNT = 1e12;
 /** Money, in the document's currency. May be negative: an alternate can cost more. */
-const money = z.number().min(-MAX_AMOUNT).max(MAX_AMOUNT);
+export const money = z.number().min(-MAX_AMOUNT).max(MAX_AMOUNT);
 /** A quantity: never negative, and not always whole (metres of cable). */
-const quantity = z.number().min(0).max(1e9);
-const count = z.number().int().min(0).max(1e9);
+export const quantity = z.number().min(0).max(1e9);
+export const count = z.number().int().min(0).max(1e9);
 const percent = z.number().min(0).max(1000);
 const fxRate = z.number().positive().max(1e6);
 
 /** At least one item: a list the renderer needs something in. */
-const nonEmpty = <T>(list: T[]): boolean => list.length > 0;
-const NON_EMPTY = 'must hold at least one item';
+export const nonEmpty = <T>(list: T[]): boolean => list.length > 0;
+export const NON_EMPTY = 'must hold at least one item';
 
 // 'category': quoted as part of a whole cost head (packaging, overhead), not line by line.
 export const CLIENT_REPORT_PRICE_BASES = [
@@ -343,7 +345,7 @@ export type VaveV1 = z.infer<typeof vaveV1Schema>;
 /** Adds an issue at each entry whose `key` an earlier entry already holds: the renderer keys rows
  *  by it, and other lists refer to entries by it. Earlier means of the same list, or of any list
  *  checked with the same `seen`, for keys unique across several lists. */
-const checkUniqueKeys = (
+export const checkUniqueKeys = (
   entries: readonly { key: string }[],
   path: (string | number)[],
   ctx: z.RefinementCtx,
@@ -1061,7 +1063,7 @@ export const CLIENT_REPORT_TIMELINE_STATUSES = [
 
 const timelineStatus = z.enum(CLIENT_REPORT_TIMELINE_STATUSES);
 // A day (YYYY-MM-DD), which sorts as text in calendar order.
-const isoDate = z.string().date();
+export const isoDate = z.string().date();
 
 const timelineObject = completeObject({
   schemaVersion: z.literal(1),
@@ -1161,6 +1163,250 @@ export const timelineV1Schema = timelineObject
 
 export type TimelineV1 = z.infer<typeof timelineV1Schema>;
 
+// ── Build record: shared pieces ─────────────────────────────────────
+
+/*
+ * The as-built BOM and the production record describe a build that has already been made, so
+ * every claim carries the document it came from. The documents stay where they live (a shared
+ * drive), and the customer opens them there: a link is only as open as the drive's own sharing.
+ */
+export const recordLinkSchema = completeObject({
+  label: heading(300),
+  url: httpsLink(1000),
+  // A folder opens a listing (a station's logs); a file opens the document itself.
+  kind: z.enum(['file', 'folder']),
+  date: isoDate.nullable(),
+  note: text(300).nullable(),
+});
+
+/** A document in a record's own list, filed under a heading of the record's choosing. */
+const recordDocumentSchema = completeObject({
+  group: heading(100),
+  label: heading(300),
+  url: httpsLink(1000),
+  kind: z.enum(['file', 'folder']),
+  date: isoDate.nullable(),
+  note: text(300).nullable(),
+});
+
+/** One headline figure, written as the record states it ("9,640 units", "13 Oct 2026"). */
+const recordFactSchema = completeObject({
+  label: heading(100),
+  value: heading(200),
+  note: text(300).nullable(),
+});
+
+// A verdict as the source states it; `partial` when some of what was checked passed, `info` when
+// the source records a value without judging it.
+export const CLIENT_REPORT_RECORD_RESULTS = ['pass', 'fail', 'partial', 'info'] as const;
+const recordResult = z.enum(CLIENT_REPORT_RECORD_RESULTS);
+
+const MAX_RECORD_DOCUMENTS = 300;
+
+// ── BOM record ──────────────────────────────────────────────────────
+
+export const CLIENT_REPORT_BOM_REVISION_STATUSES = [
+  'as_built',
+  'superseded',
+  'reference',
+] as const;
+
+const bomRecordObject = completeObject({
+  schemaVersion: z.literal(1),
+  title: heading(300),
+  subtitle: text(500).nullable(),
+  asOf: isoDate,
+  facts: boundedArray(recordFactSchema, 16),
+  // The bills that make the unit: the PCBA, the mechanical and accessory parts, the packing.
+  // Makes are manufacturers; who supplied a part is the vendor's record, not this one.
+  sections: boundedArray(
+    completeObject({
+      key,
+      title: heading(200),
+      note: text(1000).nullable(),
+      lines: boundedArray(
+        completeObject({
+          lineNo: count,
+          category: text(200),
+          description: text(500),
+          refDes: text(3000),
+          make: text(200).nullable(),
+          mpn: text(200).nullable(),
+          qtyPerUnit: quantity,
+          unit: text(20).nullable(),
+          alternates: boundedArray(
+            completeObject({ make: text(200).nullable(), mpn: heading(200) }),
+            5,
+          ),
+          note: text(500).nullable(),
+        }),
+        MAX_LINES,
+      ).refine(nonEmpty, NON_EMPTY),
+    }),
+    6,
+  ).refine(nonEmpty, NON_EMPTY),
+  // How the design reached the build, newest first as the source files are.
+  revisions: boundedArray(
+    completeObject({
+      key,
+      label: heading(200),
+      date: isoDate.nullable(),
+      status: z.enum(CLIENT_REPORT_BOM_REVISION_STATUSES),
+      summary: text(1000).nullable(),
+      changes: boundedArray(text(500), 30),
+      links: boundedArray(recordLinkSchema, 10),
+    }),
+    30,
+  ),
+  // Parts the customer accepted in place of what the BOM names.
+  deviations: boundedArray(
+    completeObject({
+      item: heading(300),
+      deviation: text(1000),
+      decision: text(300),
+      note: text(500).nullable(),
+    }),
+    50,
+  ),
+  documents: boundedArray(recordDocumentSchema, MAX_RECORD_DOCUMENTS),
+  notes: boundedArray(text(1000), 10),
+});
+
+type BomRecordShape = z.infer<typeof bomRecordObject>;
+
+const checkBomRecord = (doc: BomRecordShape, ctx: z.RefinementCtx): void => {
+  checkUniqueKeys(doc.sections, ['sections'], ctx);
+  checkUniqueKeys(doc.revisions, ['revisions'], ctx);
+};
+
+export const bomRecordV1Schema = bomRecordObject
+  .superRefine(checkBomRecord)
+  .openapi('BomRecordV1');
+
+export type BomRecordV1 = z.infer<typeof bomRecordV1Schema>;
+
+// ── Production record ───────────────────────────────────────────────
+
+const productionRecordObject = completeObject({
+  schemaVersion: z.literal(1),
+  title: heading(300),
+  subtitle: text(500).nullable(),
+  asOf: isoDate,
+  // The first and last day of the build.
+  period: completeObject({ startDate: isoDate, endDate: isoDate }).nullable(),
+  facts: boundedArray(recordFactSchema, 16),
+  // The line in order, from incoming material to dispatch. Counts are units the stage holds a
+  // record for; null where the stage was recorded per lot or per board, not per unit.
+  stages: boundedArray(
+    completeObject({
+      key,
+      title: heading(200),
+      group: heading(100),
+      description: text(1000).nullable(),
+      startDate: isoDate.nullable(),
+      endDate: isoDate.nullable(),
+      stations: boundedArray(text(200), 20),
+      units: count.nullable(),
+      passed: count.nullable(),
+      failed: count.nullable(),
+      pending: count.nullable(),
+      records: count.nullable(),
+      // Whether each unit's result here can be looked up by its serial.
+      traceable: z.boolean(),
+      note: text(1000).nullable(),
+      links: boundedArray(recordLinkSchema, 40),
+    }),
+    30,
+  ).refine(nonEmpty, NON_EMPTY),
+  // Process data recorded per line or per board, not per unit: a reflow profile, SPI, AOI.
+  process: boundedArray(
+    completeObject({
+      key,
+      title: heading(200),
+      date: isoDate.nullable(),
+      summary: text(1000).nullable(),
+      metrics: boundedArray(
+        completeObject({
+          label: heading(200),
+          value: heading(200),
+          limit: text(200).nullable(),
+          result: recordResult,
+        }),
+        30,
+      ),
+      links: boundedArray(recordLinkSchema, 20),
+    }),
+    20,
+  ),
+  // Lot inspections: pre-dispatch inspection, first-article checks.
+  inspections: boundedArray(
+    completeObject({
+      key,
+      title: heading(200),
+      date: isoDate.nullable(),
+      lotSize: count.nullable(),
+      sampleSize: count.nullable(),
+      result: recordResult,
+      note: text(1000).nullable(),
+      links: boundedArray(recordLinkSchema, 10),
+    }),
+    30,
+  ),
+  dispatches: boundedArray(
+    completeObject({
+      key,
+      invoiceNo: text(100).nullable(),
+      date: isoDate.nullable(),
+      units: count,
+      cartons: count,
+      cartonRange: text(300).nullable(),
+      note: text(500).nullable(),
+      links: boundedArray(recordLinkSchema, 10),
+    }),
+    30,
+  ),
+  // Design validation and qualification reports, each as its lab or author issued it.
+  tests: boundedArray(
+    completeObject({
+      key,
+      title: heading(300),
+      lab: text(200).nullable(),
+      reportNo: text(200).nullable(),
+      date: isoDate.nullable(),
+      sample: text(200).nullable(),
+      result: recordResult,
+      summary: text(2000).nullable(),
+      links: boundedArray(recordLinkSchema, 10),
+    }),
+    50,
+  ),
+  documents: boundedArray(recordDocumentSchema, MAX_RECORD_DOCUMENTS),
+  notes: boundedArray(text(1000), 10),
+});
+
+type ProductionRecordShape = z.infer<typeof productionRecordObject>;
+
+/** Keys name rows across the whole record, so each list's keys are unique; a stage's span
+ *  cannot end before it starts. */
+const checkProductionRecord = (
+  doc: ProductionRecordShape,
+  ctx: z.RefinementCtx,
+): void => {
+  if (doc.period) checkSpan(doc.period, ['period'], ctx);
+  checkUniqueKeys(doc.stages, ['stages'], ctx);
+  checkUniqueKeys(doc.process, ['process'], ctx);
+  checkUniqueKeys(doc.inspections, ['inspections'], ctx);
+  checkUniqueKeys(doc.dispatches, ['dispatches'], ctx);
+  checkUniqueKeys(doc.tests, ['tests'], ctx);
+  doc.stages.forEach((stage, index) => checkSpan(stage, ['stages', index], ctx));
+};
+
+export const productionRecordV1Schema = productionRecordObject
+  .superRefine(checkProductionRecord)
+  .openapi('ProductionRecordV1');
+
+export type ProductionRecordV1 = z.infer<typeof productionRecordV1Schema>;
+
 /** A report's document; which one is said by the report's `kind`. */
 export const clientReportDataSchema = z
   .union([
@@ -1169,6 +1415,8 @@ export const clientReportDataSchema = z
     costingV1Schema,
     benchmarkV1Schema,
     timelineV1Schema,
+    bomRecordV1Schema,
+    productionRecordV1Schema,
   ])
   .openapi('ClientReportData');
 
@@ -1204,13 +1452,20 @@ export const saveBenchmarkReportSchema =
   saveReportSchema(benchmarkV1Schema).openapi('SaveBenchmarkReport');
 export const saveTimelineReportSchema =
   saveReportSchema(timelineV1Schema).openapi('SaveTimelineReport');
+export const saveBomRecordReportSchema =
+  saveReportSchema(bomRecordV1Schema).openapi('SaveBomRecordReport');
+export const saveProductionRecordReportSchema = saveReportSchema(
+  productionRecordV1Schema,
+).openapi('SaveProductionRecordReport');
 
 export type SaveClientReportInput =
   | z.infer<typeof saveBomAnalysisReportSchema>
   | z.infer<typeof saveVaveReportSchema>
   | z.infer<typeof saveCostingReportSchema>
   | z.infer<typeof saveBenchmarkReportSchema>
-  | z.infer<typeof saveTimelineReportSchema>;
+  | z.infer<typeof saveTimelineReportSchema>
+  | z.infer<typeof saveBomRecordReportSchema>
+  | z.infer<typeof saveProductionRecordReportSchema>;
 
 /** The save body each kind is validated against, chosen by the path's `:kind`. */
 export const saveClientReportSchemas: Record<
@@ -1222,6 +1477,8 @@ export const saveClientReportSchemas: Record<
   costing: saveCostingReportSchema,
   benchmark: saveBenchmarkReportSchema,
   timeline: saveTimelineReportSchema,
+  bom_record: saveBomRecordReportSchema,
+  production_record: saveProductionRecordReportSchema,
 };
 
 // ── Responses ───────────────────────────────────────────────────────
@@ -1239,8 +1496,8 @@ export const vendorClientReportSchema = z
     publishedBy: z.object({ name: z.string().nullable() }).nullable(),
     // When it was last saved. Withdrawing does not move it.
     updatedAt: z.string().datetime(),
-    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1` or
-    // `TimelineV1`.
+    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1`,
+    // `TimelineV1`, `BomRecordV1` or `ProductionRecordV1`.
     data: clientReportDataSchema,
   })
   .openapi('VendorClientReport');
@@ -1268,8 +1525,8 @@ export const customerClientReportSchema = z
     title: z.string(),
     revision: z.number().int(),
     publishedAt: z.string().datetime(),
-    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1` or
-    // `TimelineV1`.
+    // The kind's document: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1`,
+    // `TimelineV1`, `BomRecordV1` or `ProductionRecordV1`.
     data: clientReportDataSchema,
   })
   .openapi('CustomerClientReport');

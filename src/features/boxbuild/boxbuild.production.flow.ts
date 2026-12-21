@@ -235,6 +235,8 @@ export interface PhaseFacts {
   quoteAccepted: boolean;
   forwardedCount: number;
   offerCount: number;
+  // The vendor closed the project as built and delivered outside the production flow.
+  executedOffline: boolean;
 }
 
 /** Every unit that isn't scrapped is packed, and there is at least one unit. */
@@ -247,7 +249,7 @@ export const isProductionComplete = (
  * checked separately so a caller putting a project on hold can record what it interrupted.
  */
 export const deriveActivePhase = (facts: PhaseFacts): BoxBuildDashboardPhase => {
-  if (isProductionComplete(facts)) return 'COMPLETED';
+  if (facts.executedOffline || isProductionComplete(facts)) return 'COMPLETED';
   if (facts.productionStarted || facts.unitCount > 0) return 'IN_PRODUCTION';
   if (facts.quoteAccepted) return 'QUOTE_APPROVED';
   if (facts.forwardedCount > 0) return 'QUOTE_SENT';

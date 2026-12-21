@@ -42,7 +42,7 @@ const writeResponses = (
   ),
   404: errorResponse('Project not shared with this vendor, or not a box build'),
   409: errorResponse(
-    'Order not paid (BOXBUILD_PRODUCTION_NOT_PAID) or on hold (BOXBUILD_PRODUCTION_ON_HOLD)',
+    'Order not paid (BOXBUILD_PRODUCTION_NOT_PAID), on hold (BOXBUILD_PRODUCTION_ON_HOLD), or the project was closed as built offline (BOXBUILD_EXECUTED_OFFLINE)',
   ),
   ...extra,
   default: errorResponse('Unexpected error'),
