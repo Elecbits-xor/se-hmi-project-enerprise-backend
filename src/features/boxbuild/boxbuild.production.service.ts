@@ -98,7 +98,8 @@ export interface VendorProductionCtx {
 export const createBoxBuildPhaseReader = (
   repo: Pick<BoxBuildProductionRepository, 'listPhaseFacts'>,
 ) => {
-  /** The phase, and whether production has started — which locks the customer's project. */
+  /** The phase, and whether production has started or the project was closed as built
+   *  offline — either of which locks the customer's project. */
   const statesOf = async (
     orgId: string,
     projectIds: readonly string[],
@@ -109,7 +110,7 @@ export const createBoxBuildPhaseReader = (
         id,
         {
           dashboardPhase: deriveDashboardPhase(f),
-          isProductionLocked: f.productionStarted,
+          isProductionLocked: f.productionStarted || f.executedOffline,
         },
       ]),
     );

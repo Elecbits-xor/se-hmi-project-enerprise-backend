@@ -3,6 +3,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { checkPermission, loadMembership } from '../../middleware/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
+import { validateQuery } from '../../middleware/validateQuery.js';
 import { boxbuildClientQuoteController } from './boxbuild.clientQuote.controller.js';
 import { boxbuildClientReportController } from './boxbuild.clientReport.controller.js';
 import { boxbuildController } from './boxbuild.controller.js';
@@ -19,6 +20,8 @@ import { boxbuildQuotesController } from './boxbuild.quotes.controller.js';
 import { setBoxBuildAcceptedQuoteSchema } from './boxbuild.quotes.schema.js';
 import { boxbuildReviewsController } from './boxbuild.reviews.controller.js';
 import { boxbuildSopController } from './boxbuild.sop.controller.js';
+import { boxbuildTraceabilityController } from './boxbuild.traceability.controller.js';
+import { traceUnitQuerySchema } from './boxbuild.traceability.schema.js';
 import {
   addSourcingSectionSchema,
   createBoxBuildProjectSchema,
@@ -338,4 +341,24 @@ boxbuildRoutes.get(
   '/projects/:projectId/dashboard',
   checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
   boxbuildProductionController.getCustomerDashboard,
+);
+
+// The traced build of the project, unit by unit, and its closure: production reads.
+boxbuildRoutes.get(
+  '/projects/:projectId/traceability/summary',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  boxbuildTraceabilityController.customerSummary,
+);
+
+boxbuildRoutes.get(
+  '/projects/:projectId/traceability/units',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  validateQuery(traceUnitQuerySchema),
+  boxbuildTraceabilityController.customerUnits,
+);
+
+boxbuildRoutes.get(
+  '/projects/:projectId/traceability/units/:imei',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  boxbuildTraceabilityController.customerUnit,
 );

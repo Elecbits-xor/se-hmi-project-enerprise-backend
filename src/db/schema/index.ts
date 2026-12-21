@@ -13,6 +13,7 @@ export * from './boxbuild-costing.js';
 export * from './boxbuild-assembly-sops.js';
 export * from './boxbuild-client-quotes.js';
 export * from './boxbuild-client-reports.js';
+export * from './boxbuild-records.js';
 export * from './catalogue-request.js';
 export * from './chat.js';
 export * from './components.js';

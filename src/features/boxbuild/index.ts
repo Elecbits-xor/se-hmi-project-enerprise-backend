@@ -53,12 +53,27 @@ export type {
 export type {
   BenchmarkV1,
   BomAnalysisV1,
+  BomRecordV1,
   CostingV1,
   CustomerClientReport,
   CustomerClientReportList,
+  ProductionRecordV1,
   TimelineV1,
   VaveV1,
   VendorClientReport,
   VendorClientReportList,
   VendorClientReportResponse,
 } from './boxbuild.clientReport.schema.js';
+export type {
+  DocumentIndexV1,
+  SourcingRecordV1,
+  VendorRecord,
+  VendorRecordResponse,
+} from './boxbuild.vendorRecord.schema.js';
+export type {
+  ProjectClosure,
+  TraceSummaryResponse,
+  TraceUnit,
+  TraceUnitDetailResponse,
+  TraceUnitListResponse,
+} from './boxbuild.traceability.schema.js';

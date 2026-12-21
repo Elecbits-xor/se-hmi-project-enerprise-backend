@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
-import { checkPermission, loadMembership } from '../../middleware/authorize.js';
+import {
+  checkPermission,
+  loadMembership,
+  requireOwner,
+} from '../../middleware/authorize.js';
 import { receiveFile } from '../../middleware/fileUpload.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { validateBody } from '../../middleware/validateBody.js';
@@ -10,6 +14,8 @@ import {
   clientReportJson,
   costingSheetJson,
   sharedProjectGate,
+  traceBatchJson,
+  vendorRecordJson,
 } from './boxbuild.body.js';
 import { boxbuildClientQuoteController } from './boxbuild.clientQuote.controller.js';
 import {
@@ -55,6 +61,18 @@ import {
 } from './boxbuild.reviews.schema.js';
 import { boxbuildSopController } from './boxbuild.sop.controller.js';
 import { issueAssemblySopSchema, saveAssemblySopSchema } from './boxbuild.sop.schema.js';
+import { boxbuildTraceabilityController } from './boxbuild.traceability.controller.js';
+import {
+  saveClosureSchema,
+  saveTraceCartonsSchema,
+  saveTraceSetupSchema,
+  saveTraceUnitsSchema,
+  traceUnitQuerySchema,
+} from './boxbuild.traceability.schema.js';
+import {
+  boxbuildVendorRecordController,
+  validateVendorRecordBody,
+} from './boxbuild.vendorRecord.controller.js';
 
 /**
  * Box build quote routes for the VENDOR portal — mounted at /api/v1/vendor/orgs/:orgId/boxbuild.
@@ -414,6 +432,28 @@ vendorBoxbuildRoutes.delete(
   boxbuildClientReportController.withdrawReport,
 );
 
+/**
+ * The vendor's own records of a build it made — its sourcing, with suppliers and prices, and its
+ * document index. Commercial, so they carry the quote permissions: reading is `view`, saving the
+ * client quote publish's `forward`. There is no customer route to them. The save is parsed here,
+ * after the gates, with its own larger limit (boxbuild.body.ts).
+ */
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/vendor-records/:kind',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.VIEW),
+  sharedProjectGate,
+  boxbuildVendorRecordController.getRecord,
+);
+
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/vendor-records/:kind',
+  checkPermission(PERMISSIONS.BOXBUILD_QUOTE.FORWARD),
+  sharedProjectGate,
+  vendorRecordJson,
+  validateVendorRecordBody,
+  boxbuildVendorRecordController.saveRecord,
+);
+
 // The files the customer attached to the requirements: the list, then one of them with a
 // presigned download link. Any vendor member of the org: the gate is the RFQ share, not a role.
 vendorBoxbuildRoutes.get(
@@ -559,4 +599,67 @@ vendorBoxbuildRoutes.delete(
   '/projects/:projectId/production/media/:mediaId',
   checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
   boxbuildProductionController.deleteMedia,
+);
+
+/**
+ * The per-unit trace of a build, written in batches by the vendor that built it, with the
+ * production permissions. Every route runs the RFQ-share gate first; the carton and unit batches
+ * are parsed here, after it, with their own larger limit (boxbuild.body.ts).
+ */
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/traceability/setup',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  sharedProjectGate,
+  validateBody(saveTraceSetupSchema),
+  boxbuildTraceabilityController.saveSetup,
+);
+
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/traceability/cartons',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  sharedProjectGate,
+  traceBatchJson,
+  validateBody(saveTraceCartonsSchema, { maxIssues: 50 }),
+  boxbuildTraceabilityController.saveCartons,
+);
+
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/traceability/units',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  sharedProjectGate,
+  traceBatchJson,
+  validateBody(saveTraceUnitsSchema, { maxIssues: 50 }),
+  boxbuildTraceabilityController.saveUnits,
+);
+
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/traceability/summary',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  sharedProjectGate,
+  boxbuildTraceabilityController.vendorSummary,
+);
+
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/traceability/units',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  sharedProjectGate,
+  validateQuery(traceUnitQuerySchema),
+  boxbuildTraceabilityController.vendorUnits,
+);
+
+vendorBoxbuildRoutes.get(
+  '/projects/:projectId/traceability/units/:imei',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.VIEW),
+  sharedProjectGate,
+  boxbuildTraceabilityController.vendorUnit,
+);
+
+// Closing a project as built offline ends it for the customer too, so it is an owner's call.
+vendorBoxbuildRoutes.put(
+  '/projects/:projectId/closure',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  requireOwner,
+  sharedProjectGate,
+  validateBody(saveClosureSchema),
+  boxbuildTraceabilityController.saveClosure,
 );

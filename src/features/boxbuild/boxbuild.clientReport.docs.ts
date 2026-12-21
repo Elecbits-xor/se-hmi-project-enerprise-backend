@@ -6,7 +6,9 @@ import {
   customerClientReportListSchema,
   saveBenchmarkReportSchema,
   saveBomAnalysisReportSchema,
+  saveBomRecordReportSchema,
   saveCostingReportSchema,
+  saveProductionRecordReportSchema,
   saveTimelineReportSchema,
   saveVaveReportSchema,
   vendorClientReportListSchema,
@@ -70,8 +72,8 @@ const saveResponses = {
 
 /**
  * Swagger for box build client reports — the BOM analysis, VA/VE proposal, costing, market
- * benchmark and project timeline a vendor publishes beside its client quote, and the customer's
- * read of the published ones. The save is documented once per kind, since each kind's document
+ * benchmark, project timeline, as-built BOM and production record a vendor publishes to the
+ * customer, and the customer's read of the published ones. The save is documented once per kind, since each kind's document
  * has its own schema.
  */
 export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): void => {
@@ -82,10 +84,11 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
     summary: "List the vendor org's client reports on a box build project",
     description:
       "The org's reports on the project, at most one of each `kind` (`bom_analysis`, `vave`, " +
-      '`costing`, `benchmark`, `timeline`), published or withdrawn: each with its `revision` ' +
-      '(sent back as `expectedRevision`), `publishedAt` and `publishedBy` (null once withdrawn), ' +
-      '`updatedAt` and the document (`data`: a `BomAnalysisV1`, `VaveV1`, `CostingV1`, ' +
-      '`BenchmarkV1` or `TimelineV1`, by kind). Gated by the RFQ share, as the client quote is.',
+      '`costing`, `benchmark`, `timeline`, `bom_record`, `production_record`), published or ' +
+      'withdrawn: each with its `revision` (sent back as `expectedRevision`), `publishedAt` and ' +
+      '`publishedBy` (null once withdrawn), `updatedAt` and the document (`data`: a ' +
+      '`BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1`, `TimelineV1`, `BomRecordV1` or ' +
+      '`ProductionRecordV1`, by kind). Gated by the RFQ share, as the client quote is.',
     security: SECURITY,
     request: { params: projectParams },
     responses: {
@@ -194,6 +197,43 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
   });
 
   registry.registerPath({
+    method: 'put',
+    path: `${VENDOR_BASE}/bom_record`,
+    tags: TAGS,
+    summary: 'Save and publish the as-built BOM record (owner)',
+    description:
+      `${SAVE_DESCRIPTION} \`data\` is a \`BomRecordV1\`, the bill of materials of a build ` +
+      'already made: the status date `asOf`, ≤ 16 headline `facts`, 1-6 `sections` with unique ' +
+      'keys (the PCBA, the box build parts, the packing), each with 1-500 `lines` (ref des, ' +
+      'make, MPN, quantity per unit and ≤ 5 alternates; no prices), ≤ 30 `revisions` with ' +
+      'unique keys (`as_built`, `superseded` or `reference`, each with ≤ 10 links), ≤ 50 ' +
+      'accepted `deviations`, ≤ 300 `documents` and ≤ 10 notes. Makes are manufacturers; who ' +
+      'supplied a part belongs in the vendor record, not here.',
+    security: SECURITY,
+    request: { params: projectParams, body: jsonBody(saveBomRecordReportSchema) },
+    responses: saveResponses,
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: `${VENDOR_BASE}/production_record`,
+    tags: TAGS,
+    summary: 'Save and publish the production record (owner)',
+    description:
+      `${SAVE_DESCRIPTION} \`data\` is a \`ProductionRecordV1\`, the record of a build ` +
+      'already made: the status date `asOf`, the build `period` (null when unknown), ≤ 16 ' +
+      '`facts`, 1-30 `stages` in line order (dates, stations, unit counts with passed, failed ' +
+      'and pending, whether each unit can be looked up by its serial there, ≤ 40 links), ≤ 20 ' +
+      '`process` entries with ≤ 30 metrics each, ≤ 30 lot `inspections`, ≤ 30 `dispatches`, ≤ 50 ' +
+      'design-validation `tests`, ≤ 300 `documents` and ≤ 10 notes. Results are `pass`, `fail`, ' +
+      '`partial` or `info`. Keys are unique per list; `startDate` needs an `endDate` and may ' +
+      'not come after it, on the period and on each stage.',
+    security: SECURITY,
+    request: { params: projectParams, body: jsonBody(saveProductionRecordReportSchema) },
+    responses: saveResponses,
+  });
+
+  registry.registerPath({
     method: 'delete',
     path: `${VENDOR_BASE}/{kind}`,
     tags: TAGS,
@@ -229,7 +269,8 @@ export const registerBoxBuildClientReportDocs = (registry: OpenAPIRegistry): voi
       "Every PUBLISHED report on the caller org's project, newest publish first: its `kind`, " +
       'the vendor org, title, `revision`, `publishedAt` and the document (`data`: a ' +
       '`BomAnalysisV1` for `bom_analysis`, a `VaveV1` for `vave`, a `CostingV1` for `costing`, ' +
-      'a `BenchmarkV1` for `benchmark`, a `TimelineV1` for `timeline`). A withdrawn report is ' +
+      'a `BenchmarkV1` for `benchmark`, a `TimelineV1` for `timeline`, a `BomRecordV1` for ' +
+      '`bom_record`, a `ProductionRecordV1` for `production_record`). A withdrawn report is ' +
       'not listed. Read with the same permission as the client quotes.',
     security: SECURITY,
     request: { params: projectParams },

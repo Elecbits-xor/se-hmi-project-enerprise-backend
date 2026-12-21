@@ -26,8 +26,8 @@ const inList = (values: readonly string[]) =>
 
 /**
  * Box build CLIENT REPORTS — the BOM analysis, the VA/VE proposal, the costing, the market
- * benchmark and the project timeline a vendor shares with the customer beside its client quote:
- * one of each `kind` per (project, vendor org).
+ * benchmark, the project timeline, and for a build already made its as-built BOM and production
+ * record, that a vendor shares with the customer: one of each `kind` per (project, vendor org).
  *
  * Unlike the client quote there is one copy, not two: a save stores the document and publishes
  * it at once, so what the vendor last saved is what the customer reads while `published_at` is
@@ -47,8 +47,8 @@ export const boxbuildClientReports = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     kind: text('kind').$type<BoxBuildClientReportKind>().notNull(),
     title: text('title').notNull(),
-    // The kind's document (`BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1`, `TimelineV1`),
-    // validated by kind on save.
+    // The kind's document (`BomAnalysisV1`, `VaveV1`, `CostingV1`, `BenchmarkV1`, `TimelineV1`,
+    // `BomRecordV1`, `ProductionRecordV1`), validated by kind on save.
     data: jsonb('data').$type<ClientReportData>().notNull(),
     // Counts saves: the optimistic concurrency token the next save presents.
     revision: integer('revision').notNull(),

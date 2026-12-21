@@ -5,6 +5,7 @@ import {
   boxbuildProduction,
   boxbuildProductionMedia,
   boxbuildProductionStages,
+  boxbuildProjectClosures,
   boxbuildProjects,
   boxbuildQuoteOffers,
   boxbuildQuoteOrgSelections,
@@ -577,6 +578,7 @@ export const createBoxBuildProductionRepository = (db: DbClient) => ({
         quoteAccepted: sql<boolean>`exists (select 1 from ${boxbuildQuotes} where ${boxbuildQuotes.projectId} = ${boxbuildProjects.id} and ${boxbuildQuotes.acceptedOrgSelectionId} is not null)`,
         forwardedCount: sql<number>`(select count(*)::int from ${boxbuildQuoteOrgSelections} where ${boxbuildQuoteOrgSelections.projectId} = ${boxbuildProjects.id} and ${boxbuildQuoteOrgSelections.selectedOfferId} is not null)`,
         offerCount: sql<number>`(select count(*)::int from ${boxbuildQuoteOffers} where ${boxbuildQuoteOffers.projectId} = ${boxbuildProjects.id})`,
+        executedOffline: sql<boolean>`exists (select 1 from ${boxbuildProjectClosures} where ${boxbuildProjectClosures.projectId} = ${boxbuildProjects.id})`,
       })
       .from(boxbuildProjects)
       .leftJoin(boxbuildProduction, eq(boxbuildProduction.projectId, boxbuildProjects.id))
