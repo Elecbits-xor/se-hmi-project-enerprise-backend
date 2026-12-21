@@ -288,7 +288,8 @@ export const traceSummarySchema = z
     // Per traced station, how many units hold each result there. A unit with no entry for a
     // station is in none of its counts.
     stageCounts: z.array(stageCountSchema),
-    // The cartons by the invoice they left on; null invoice for those with none on record.
+    // The cartons by the invoice they left on; null invoice for those with none on record that
+    // hold units.
     dispatches: z.array(
       z.object({
         invoice: z.string().nullable(),
