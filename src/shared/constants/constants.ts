@@ -833,6 +833,7 @@ export const BOX_BUILD_RECORD_EVENT_KINDS = [
   'trace_cartons_saved',
   'trace_units_saved',
   'closure_saved',
+  'closure_withdrawn',
 ] as const;
 export type BoxBuildRecordEventKind = (typeof BOX_BUILD_RECORD_EVENT_KINDS)[number];
 

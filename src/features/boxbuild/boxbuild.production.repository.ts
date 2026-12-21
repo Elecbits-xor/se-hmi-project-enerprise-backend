@@ -125,6 +125,18 @@ export const createBoxBuildProductionRepository = (db: DbClient) => ({
    * together both try the insert, one wins the unique constraint, and both then lock the same
    * row — neither can see "no row" after the other made one.
    */
+  /**
+   * The project's phase lock, held to the end of the transaction. A production write and an
+   * offline closure both take it, so neither can land between the other's check and its write:
+   * a closure never slips in beside a production start, nor a start beside a closure.
+   */
+  lockProjectPhase: async (projectId: string): Promise<void> => {
+    // Raw SQL on purpose: an advisory lock is a function call the query builder cannot express.
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `boxbuild-phase:${projectId}`,
+    ]);
+  },
+
   lockProduction: async (values: {
     orgId: string;
     projectId: string;

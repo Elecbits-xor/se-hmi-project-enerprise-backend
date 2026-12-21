@@ -76,10 +76,12 @@ const PAID_STATUSES: readonly string[] = ['partially_paid', 'paid'];
 
 const BLOCKING_REVIEW_STATUSES: readonly string[] = ['changes_requested', 'rejected'];
 
-const isCommitted = (
+export const isCommittedAgreement = (
   agreement: PoPiAgreementRow | undefined,
 ): agreement is PoPiAgreementRow =>
   agreement !== undefined && COMMITTED_STATUSES.includes(agreement.status);
+
+const isCommitted = isCommittedAgreement;
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -387,6 +389,7 @@ export const createBoxBuildProductionService = (deps: {
         dashboardPhase: deriveDashboardPhase(facts),
         vendorOrg: vendorOrgId ? { id: vendorOrgId, name: vendorName ?? '' } : null,
         acceptedCurrency: acceptedOffer?.currency ?? null,
+        executedOffline: facts.executedOffline,
       }),
       stations,
       actions: customerActions({
@@ -478,6 +481,17 @@ export const createBoxBuildProductionService = (deps: {
       vendorOrgId,
       access.agreement,
     );
+    // A project closed as built offline takes no production writes (see `write`), so none is
+    // offered, whatever the payment.
+    const facts = await phaseFactsOf(repo, access.customerOrgId, access.project.id);
+    if (facts.executedOffline) {
+      return {
+        productionOpen: false,
+        blockedReason: 'EXECUTED_OFFLINE',
+        allowedActions: [],
+        dashboard,
+      };
+    }
     return {
       productionOpen: access.paid,
       blockedReason: access.paid ? null : 'NOT_PAID',
@@ -519,6 +533,14 @@ export const createBoxBuildProductionService = (deps: {
 
     await db.transaction(async (tx) => {
       const txRepo = createBoxBuildProductionRepository(tx);
+      // Under the phase lock an offline closure also takes, so the two cannot interleave. A
+      // project closed as built offline records no production here: the closure is its end.
+      await txRepo.lockProjectPhase(project.id);
+      if ((await phaseFactsOf(txRepo, customerOrgId, project.id)).executedOffline) {
+        throw createError(409, 'This project was closed as built outside the platform', {
+          code: 'BOXBUILD_EXECUTED_OFFLINE',
+        });
+      }
       const production = await txRepo.lockProduction({
         orgId: customerOrgId,
         projectId: project.id,

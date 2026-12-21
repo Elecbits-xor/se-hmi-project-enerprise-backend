@@ -56,7 +56,8 @@ export const toProjectClosure = (closure: ClosureView): ProjectClosure => ({
   deliveredUnits: closure.deliveredUnits,
   note: closure.note,
   vendorOrg: { id: closure.vendorOrgId, name: closure.vendorOrgName },
-  closedAt: closure.createdAt.toISOString(),
+  // The last save, which is the one `closedBy` names.
+  closedAt: closure.updatedAt.toISOString(),
   // A member who left (membership set null) reads as nobody.
   closedBy: closure.closedByMembershipId ? { name: closure.closedByName } : null,
 });

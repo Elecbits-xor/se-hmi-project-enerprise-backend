@@ -12,7 +12,6 @@ import {
 import type { DbClient } from '../../db/client.js';
 import {
   boxbuildProjectClosures,
-  boxbuildProjects,
   boxbuildRecordEvents,
   boxbuildTraceCartons,
   boxbuildTraceProfiles,
@@ -382,7 +381,8 @@ export const createBoxBuildTraceabilityRepository = (db: DbClient) => {
       return row;
     },
 
-    /** Create the closure, or replace the caller's own; the service has checked whose it is. */
+    /** Create the closure, or replace the caller's own. The service checks whose it is under
+     *  the project's phase lock, so no other vendor's closure can appear in between. */
     upsertClosure: async (values: TraceClosureValues): Promise<void> => {
       const now = new Date();
       await db.orm
@@ -401,12 +401,8 @@ export const createBoxBuildTraceabilityRepository = (db: DbClient) => {
         });
     },
 
-    /** Record the project as completed, as a production write records the end of the build. */
-    markProjectCompleted: async (projectId: string): Promise<void> => {
-      await db.orm
-        .update(boxbuildProjects)
-        .set({ phase: 'COMPLETED', updatedAt: new Date() })
-        .where(eq(boxbuildProjects.id, projectId));
+    deleteClosure: async (projectId: string): Promise<void> => {
+      await db.orm.delete(closures).where(eq(closures.projectId, projectId));
     },
 
     insertEvent: async (event: NewTraceEvent): Promise<void> => {

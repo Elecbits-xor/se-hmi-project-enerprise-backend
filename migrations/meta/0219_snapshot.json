@@ -1,5 +1,5 @@
 {
-  "id": "e2bde07f-2363-4d8e-b804-22da12ad3aba",
+  "id": "c1bbde47-8bbe-4337-8b55-a300ca4e90f6",
   "prevId": "1bedd512-d34d-4366-a305-ae0afbd6ca4d",
   "version": "7",
   "dialect": "postgresql",
@@ -5843,7 +5843,7 @@
       "checkConstraints": {
         "boxbuild_record_events_kind_valid": {
           "name": "boxbuild_record_events_kind_valid",
-          "value": "\"boxbuild_record_events\".\"kind\" IN ('vendor_record_saved', 'trace_setup_saved', 'trace_cartons_saved', 'trace_units_saved', 'closure_saved')"
+          "value": "\"boxbuild_record_events\".\"kind\" IN ('vendor_record_saved', 'trace_setup_saved', 'trace_cartons_saved', 'trace_units_saved', 'closure_saved', 'closure_withdrawn')"
         }
       },
       "isRLSEnabled": false

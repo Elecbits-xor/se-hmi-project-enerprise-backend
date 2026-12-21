@@ -663,3 +663,11 @@ vendorBoxbuildRoutes.put(
   validateBody(saveClosureSchema),
   boxbuildTraceabilityController.saveClosure,
 );
+
+vendorBoxbuildRoutes.delete(
+  '/projects/:projectId/closure',
+  checkPermission(PERMISSIONS.BOXBUILD_PRODUCTION.UPDATE),
+  requireOwner,
+  sharedProjectGate,
+  boxbuildTraceabilityController.withdrawClosure,
+);

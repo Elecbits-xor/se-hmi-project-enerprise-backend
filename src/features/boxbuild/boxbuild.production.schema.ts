@@ -369,7 +369,9 @@ export const PRODUCTION_ACTIONS = [
 export const vendorProductionSchema = z
   .object({
     productionOpen: z.boolean(),
-    blockedReason: z.enum(['NOT_COMMITTED_VENDOR', 'NOT_PAID']).nullable(),
+    blockedReason: z
+      .enum(['NOT_COMMITTED_VENDOR', 'NOT_PAID', 'EXECUTED_OFFLINE'])
+      .nullable(),
     allowedActions: z.array(z.enum(PRODUCTION_ACTIONS)),
     dashboard: boxBuildDashboardSchema.nullable(),
   })

@@ -181,10 +181,15 @@ export type TraceUnitQuery = z.infer<typeof traceUnitQuerySchema>;
 export const imeiParamSchema = imei;
 
 /** Close the project as built and delivered outside the platform's production flow. */
+// A build is closed once it is done, so its day cannot be in the future. A day of slack, as the
+// caller's calendar may already be on tomorrow while the server's UTC is not.
+const isNotFuture = (day: string): boolean =>
+  day <= new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 export const saveClosureSchema = z
   .object({
     mode: z.enum(BOX_BUILD_CLOSURE_MODES),
-    completedOn: isoDate,
+    completedOn: isoDate.refine(isNotFuture, 'cannot be in the future'),
     deliveredUnits: count,
     note: text(1000).nullable(),
   })
@@ -304,8 +309,9 @@ export const projectClosureSchema = z
     deliveredUnits: z.number().int(),
     note: z.string().nullable(),
     vendorOrg: z.object({ id: z.string().uuid(), name: z.string() }),
+    // When the closure as it stands was saved, and by whom: a correction moves both. `closedBy`
+    // is null once that person has left the org.
     closedAt: z.string().datetime(),
-    // Who closed it; null once they have left the org.
     closedBy: z.object({ name: z.string().nullable() }).nullable(),
   })
   .openapi('ProjectClosure');

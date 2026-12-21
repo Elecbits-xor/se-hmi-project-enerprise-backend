@@ -14,7 +14,7 @@ import { resolveQuotingProject } from './boxbuild.quotes.service.js';
  * assembly SOP save a whole SOP with its photos inline (~260 KB), a client report save a whole
  * BOM analysis (~200 KB for 222 lines with their approved MPNs and datasheet links), a vendor
  * record save a whole document index (~1.5 MB for 4,000 files), and a trace batch up to 500
- * units with their station results (~800 KB) or 1,000 cartons.
+ * units with their station results (~2.1 MB at 30 stations) or 1,000 cartons.
  *
  * The global parser in app.ts skips exactly these requests (`isLargeBoxBuildBody`), and the
  * vendor router reads each only after authentication, membership, the permission check and
@@ -92,7 +92,9 @@ export const assemblySopJson: RequestHandler[] = [
 const VENDOR_RECORD_SHAPE = { maxNodes: 100_000, maxDepth: 12 };
 const TRACE_BATCH_SHAPE = { maxNodes: 120_000, maxDepth: 8 };
 const VENDOR_RECORD_BODY_LIMIT = '4mb';
-const TRACE_BATCH_BODY_LIMIT = '2mb';
+// 500 units through 30 stations measures ~2.1 MB, so a batch sized by the unit limit alone must
+// still fit; the shape limit, not the bytes, is what bounds the parse work.
+const TRACE_BATCH_BODY_LIMIT = '4mb';
 
 export const vendorRecordJson: RequestHandler[] = [
   express.json({ limit: VENDOR_RECORD_BODY_LIMIT }),

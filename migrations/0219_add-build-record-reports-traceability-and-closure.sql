@@ -21,7 +21,7 @@ CREATE TABLE "boxbuild_record_events" (
 	"details" jsonb NOT NULL,
 	"actor_membership_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "boxbuild_record_events_kind_valid" CHECK ("boxbuild_record_events"."kind" IN ('vendor_record_saved', 'trace_setup_saved', 'trace_cartons_saved', 'trace_units_saved', 'closure_saved'))
+	CONSTRAINT "boxbuild_record_events_kind_valid" CHECK ("boxbuild_record_events"."kind" IN ('vendor_record_saved', 'trace_setup_saved', 'trace_cartons_saved', 'trace_units_saved', 'closure_saved', 'closure_withdrawn'))
 );
 --> statement-breakpoint
 CREATE TABLE "boxbuild_trace_cartons" (

@@ -37,6 +37,16 @@ const vendorGateErrors = {
   ),
   default: errorResponse('Unexpected error'),
 };
+// The writes also need the caller to be the project's record keeper.
+const KEEPER_RULE =
+  ' Only the record keeper writes: the vendor committed to the build (its PO accepted) or, ' +
+  'while no vendor is committed, Elecbits (403 BOXBUILD_RECORD_NOT_KEEPER).';
+const keeperGateErrors = {
+  ...vendorGateErrors,
+  403: errorResponse(
+    'Not a vendor member of this org, lacking the permission, no longer shared (RFQ_ACCESS_REVOKED), or not the record keeper (BOXBUILD_RECORD_NOT_KEEPER)',
+  ),
+};
 const customerGateErrors = {
   401: errorResponse('Missing, invalid, or expired token'),
   403: errorResponse('Not a member of this organization, or lacking the permission'),
@@ -77,7 +87,8 @@ export const registerBoxBuildTraceabilityDocs = (registry: OpenAPIRegistry): voi
       'group of the line it belongs to; replaces the last set. The first setup makes the ' +
       "caller's org the owner of the project's trace: one vendor builds a project. A station " +
       'units already hold results for cannot be dropped (409 BOXBUILD_TRACE_STAGE_IN_USE, ' +
-      '`details.stages`).',
+      '`details.stages`).' +
+      KEEPER_RULE,
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveTraceSetupSchema) },
     responses: {
@@ -100,7 +111,8 @@ export const registerBoxBuildTraceabilityDocs = (registry: OpenAPIRegistry): voi
       `1-${MAX_TRACE_CARTONS_PER_SAVE} cartons, created or replaced by \`cartonId\`: when ` +
       'each was packed, the units printed on it, its accessory packs and the invoice and date ' +
       'it was dispatched on. The body is read after the permission and RFQ-share checks, up to ' +
-      '2 MB.',
+      '4 MB.' +
+      KEEPER_RULE,
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveTraceCartonsSchema) },
     responses: {
@@ -111,7 +123,7 @@ export const registerBoxBuildTraceabilityDocs = (registry: OpenAPIRegistry): voi
       400: errorResponse(BAD_BODY),
       404: errorResponse(PROJECT_404),
       409: errorResponse(WRITE_409),
-      413: errorResponse('The body is larger than 2 MB (BODY_LIMIT) or too complex'),
+      413: errorResponse('The body is larger than 4 MB (BODY_LIMIT) or too complex'),
       ...vendorGateErrors,
     },
   });
@@ -127,7 +139,8 @@ export const registerBoxBuildTraceabilityDocs = (registry: OpenAPIRegistry): voi
       'status and its result at each traced station (status, station, time with offset, ' +
       'attempts, fail reason). Every station key must be one of the set-up stations (422 ' +
       'BOXBUILD_TRACE_UNKNOWN_STAGE, `details.stages`). The body is read after the permission ' +
-      'and RFQ-share checks, up to 2 MB.',
+      'and RFQ-share checks, up to 4 MB.' +
+      KEEPER_RULE,
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveTraceUnitsSchema) },
     responses: {
@@ -138,7 +151,7 @@ export const registerBoxBuildTraceabilityDocs = (registry: OpenAPIRegistry): voi
       400: errorResponse(BAD_BODY),
       404: errorResponse(PROJECT_404),
       409: errorResponse(WRITE_409),
-      413: errorResponse('The body is larger than 2 MB (BODY_LIMIT) or too complex'),
+      413: errorResponse('The body is larger than 4 MB (BODY_LIMIT) or too complex'),
       422: errorResponse(
         'A unit names a station the build is not traced through (BOXBUILD_TRACE_UNKNOWN_STAGE)',
       ),
@@ -207,11 +220,15 @@ export const registerBoxBuildTraceabilityDocs = (registry: OpenAPIRegistry): voi
     summary: 'Close a project as built and delivered offline (owner)',
     description:
       'Records that the project was built and delivered outside the production flow, on ' +
-      '`completedOn`, with `deliveredUnits`; the dashboard phase reads COMPLETED for both sides ' +
-      "from then on and the customer's project is locked as it is in production. Saving again " +
-      'corrects it. Refused while the production flow holds the build (409 ' +
+      '`completedOn` (not after today), with `deliveredUnits`; the dashboard phase reads ' +
+      "COMPLETED for both sides from then on and the customer's project is locked as it is in " +
+      'production. The stored phase is not changed, so withdrawing the closure restores the ' +
+      'project as it was. Saving again corrects it; `closedAt` and `closedBy` then name that ' +
+      'save. Refused while the production flow holds the build (409 ' +
       'BOXBUILD_PRODUCTION_ON_PLATFORM) or when another vendor closed it (409 ' +
-      'BOXBUILD_CLOSURE_OTHER_VENDOR). Owners only.',
+      'BOXBUILD_CLOSURE_OTHER_VENDOR). Production writes are refused once a project is closed ' +
+      '(409 BOXBUILD_EXECUTED_OFFLINE). Owners only.' +
+      KEEPER_RULE,
     security: SECURITY,
     request: { params: projectParams, body: jsonBody(saveClosureSchema) },
     responses: {
@@ -221,7 +238,29 @@ export const registerBoxBuildTraceabilityDocs = (registry: OpenAPIRegistry): voi
       409: errorResponse(
         'The production flow holds the build (BOXBUILD_PRODUCTION_ON_PLATFORM), or another vendor closed it (BOXBUILD_CLOSURE_OTHER_VENDOR)',
       ),
-      ...vendorGateErrors,
+      ...keeperGateErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: 'delete',
+    path: `${VENDOR_PROJECT}/closure`,
+    tags: TAGS,
+    summary: 'Withdraw a project closure (owner)',
+    description:
+      'Takes back the closure as built offline: the project reads and locks as it did before. ' +
+      'Only the vendor that closed it, while it is still the record keeper. Owners only.' +
+      KEEPER_RULE,
+    security: SECURITY,
+    request: { params: projectParams },
+    responses: {
+      204: { description: 'Withdrawn' },
+      400: errorResponse('Invalid project id'),
+      404: errorResponse(
+        `${PROJECT_404}, or the project is not closed (BOXBUILD_CLOSURE_NOT_FOUND)`,
+      ),
+      409: errorResponse('Another vendor closed it (BOXBUILD_CLOSURE_OTHER_VENDOR)'),
+      ...keeperGateErrors,
     },
   });
 

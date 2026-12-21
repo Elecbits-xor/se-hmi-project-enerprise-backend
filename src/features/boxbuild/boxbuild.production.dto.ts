@@ -81,8 +81,17 @@ export const toDashboardProject = (input: {
   dashboardPhase: BoxBuildDashboardPhase;
   vendorOrg: { id: string; name: string } | null;
   acceptedCurrency: string | null;
+  // Closed as built outside the platform, which locks the project as a started build does.
+  executedOffline: boolean;
 }): DashboardProject => {
-  const { project, production, dashboardPhase, vendorOrg, acceptedCurrency } = input;
+  const {
+    project,
+    production,
+    dashboardPhase,
+    vendorOrg,
+    acceptedCurrency,
+    executedOffline,
+  } = input;
   const targetCost = (project.production as ProjectProduction).targetCost;
   const isOnHold = dashboardPhase === 'ON_HOLD';
   return {
@@ -111,7 +120,7 @@ export const toDashboardProject = (input: {
         : null,
     productionStartedAt: iso(production?.startedAt ?? null),
     productionCompletedAt: iso(production?.completedAt ?? null),
-    isProductionLocked: Boolean(production?.startedAt),
+    isProductionLocked: Boolean(production?.startedAt) || executedOffline,
     vendorOrg,
   };
 };

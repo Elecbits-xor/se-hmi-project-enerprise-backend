@@ -1,8 +1,11 @@
 import createError from 'http-errors';
 import type { Logger } from 'pino';
 import type { DbClient } from '../../db/client.js';
+import type { PoPiRepository } from '../po-pi/po-pi.repository.js';
+import type { ProjectCopyRepository } from '../project-copy/project-copy.repository.js';
 import type { RfqService } from '../rfq/rfq.service.js';
-import type { BoxBuildProductionRepository } from './boxbuild.production.repository.js';
+import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
+import { isCommittedAgreement } from './boxbuild.production.service.js';
 import type { BoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import { resolveQuotingProject } from './boxbuild.quotes.service.js';
 import {
@@ -64,19 +67,64 @@ const unitNotFound = () =>
  * its own project. Writes come in batches, each one transaction that locks the trace first, so a
  * batch and a change of the traced stations cannot interleave, and writes its
  * `boxbuild_record_events` row.
+ *
+ * Being shared the RFQ is not enough to write the record: a vendor that only quoted must not be
+ * able to claim the trace or close the customer's project. Only the project's keeper writes it
+ * (`assertRecordKeeper`).
  */
 export const createBoxBuildTraceabilityService = (deps: {
   db: DbClient;
   repo: BoxBuildTraceabilityRepository;
   projects: Pick<BoxBuildQuotesRepository, 'findProject'>;
   rfq: Pick<RfqService, 'resolveInvitedVendor'>;
-  production: Pick<BoxBuildProductionRepository, 'listPhaseFacts'>;
+  poPi: Pick<PoPiRepository, 'findActiveVendorOrgIds' | 'findActiveByProjectVendor'>;
+  elecbits: Pick<ProjectCopyRepository, 'findElecbitsOrgId'>;
   log: Logger;
 }) => {
-  const { db, repo, projects, rfq, production, log } = deps;
+  const { db, repo, projects, rfq, poPi, elecbits, log } = deps;
 
   const resolveProject = (actor: TraceActor) =>
     resolveQuotingProject({ rfq, repo: projects }, actor.projectId, actor.vendorOrgId);
+
+  /**
+   * The keeper of a project's build record: the vendor committed to build it (its PO accepted,
+   * as production requires), or, while no vendor is committed, Elecbits, the platform operator,
+   * which records builds made outside the platform's order flow. Anyone else is a 403 that says
+   * nothing about who holds the record.
+   */
+  const assertRecordKeeper = async (actor: TraceActor): Promise<void> => {
+    const vendorOrgIds = await poPi.findActiveVendorOrgIds(actor.projectId);
+    const agreements = await Promise.all(
+      vendorOrgIds.map((vendorOrgId) =>
+        poPi.findActiveByProjectVendor(actor.projectId, vendorOrgId),
+      ),
+    );
+    const committed = agreements
+      .filter(isCommittedAgreement)
+      .map((agreement) => agreement.vendorOrgId);
+    const isKeeper =
+      committed.length > 0
+        ? committed.includes(actor.vendorOrgId)
+        : (await elecbits.findElecbitsOrgId()) === actor.vendorOrgId;
+    if (!isKeeper) {
+      log.warn(
+        { projectId: actor.projectId, vendorOrgId: actor.vendorOrgId },
+        'box build record write refused: not the keeper',
+      );
+      throw createError(
+        403,
+        'Only the vendor committed to this build, or Elecbits before one is, can record it',
+        { code: 'BOXBUILD_RECORD_NOT_KEEPER' },
+      );
+    }
+  };
+
+  /** The gate every trace and closure write passes: the RFQ share, then the keeper rule. */
+  const resolveKeeper = async (actor: TraceActor) => {
+    const project = await resolveProject(actor);
+    await assertRecordKeeper(actor);
+    return project;
+  };
 
   const assertCustomerProject = async (reader: TraceReader): Promise<void> => {
     const project = await projects.findProject(reader.customerOrgId, reader.projectId);
@@ -114,7 +162,7 @@ export const createBoxBuildTraceabilityService = (deps: {
     actor: TraceActor,
     input: SaveTraceSetupInput,
   ): Promise<TraceSetupResponse> => {
-    await resolveProject(actor);
+    await resolveKeeper(actor);
     const saved = await db.transaction(async (tx) => {
       const traces = createBoxBuildTraceabilityRepository(tx);
       const current =
@@ -171,7 +219,7 @@ export const createBoxBuildTraceabilityService = (deps: {
     actor: TraceActor,
     input: SaveTraceCartonsInput,
   ): Promise<TraceBatchResponse> => {
-    await resolveProject(actor);
+    await resolveKeeper(actor);
     const result = await db.transaction(async (tx) => {
       const traces = createBoxBuildTraceabilityRepository(tx);
       await lockOwnTrace(traces, actor);
@@ -216,7 +264,7 @@ export const createBoxBuildTraceabilityService = (deps: {
     actor: TraceActor,
     input: SaveTraceUnitsInput,
   ): Promise<TraceBatchResponse> => {
-    await resolveProject(actor);
+    await resolveKeeper(actor);
     const result = await db.transaction(async (tx) => {
       const traces = createBoxBuildTraceabilityRepository(tx);
       const profile = await lockOwnTrace(traces, actor);
@@ -259,33 +307,45 @@ export const createBoxBuildTraceabilityService = (deps: {
     return result;
   };
 
+  const otherVendorClosure = () =>
+    createError(409, 'Another vendor closed this project', {
+      code: 'BOXBUILD_CLOSURE_OTHER_VENDOR',
+    });
+
   /**
    * Close the project as built and delivered outside the platform: its dashboard reads COMPLETED
-   * from now on. Refused while the platform's own production flow holds the build (409
+   * and the customer's project locks, as a started build locks it. The stored phase is left as it
+   * was, so withdrawing the closure puts the project back exactly where it stood.
+   *
+   * Refused while the platform's own production flow holds the build (409
    * BOXBUILD_PRODUCTION_ON_PLATFORM) — that flow records its own end — and for a vendor other
-   * than the one that closed it (409 BOXBUILD_CLOSURE_OTHER_VENDOR). Saving again corrects it.
+   * than the one that closed it (409 BOXBUILD_CLOSURE_OTHER_VENDOR). Both are checked under the
+   * project's phase lock, which production writes take too. Saving again corrects it.
    */
   const saveClosure = async (
     actor: TraceActor,
     input: SaveClosureInput,
   ): Promise<ProjectClosure> => {
-    const project = await resolveProject(actor);
-    const facts = (await production.listPhaseFacts(project.orgId, [project.id])).get(
-      project.id,
-    );
-    if (facts && (facts.productionStarted || facts.unitCount > 0)) {
-      throw createError(409, 'This project is being built through the production flow', {
-        code: 'BOXBUILD_PRODUCTION_ON_PLATFORM',
-      });
-    }
+    const project = await resolveKeeper(actor);
     const closure = await db.transaction(async (tx) => {
+      const builds = createBoxBuildProductionRepository(tx);
+      await builds.lockProjectPhase(project.id);
+      const facts = (await builds.listPhaseFacts(project.orgId, [project.id])).get(
+        project.id,
+      );
+      if (facts && (facts.productionStarted || facts.unitCount > 0)) {
+        throw createError(
+          409,
+          'This project is being built through the production flow',
+          {
+            code: 'BOXBUILD_PRODUCTION_ON_PLATFORM',
+          },
+        );
+      }
       const traces = createBoxBuildTraceabilityRepository(tx);
       const current = await traces.lockClosure(actor.projectId);
-      if (current && current.vendorOrgId !== actor.vendorOrgId) {
-        throw createError(409, 'Another vendor closed this project', {
-          code: 'BOXBUILD_CLOSURE_OTHER_VENDOR',
-        });
-      }
+      if (current && current.vendorOrgId !== actor.vendorOrgId)
+        throw otherVendorClosure();
       await traces.upsertClosure({
         projectId: actor.projectId,
         vendorOrgId: actor.vendorOrgId,
@@ -295,7 +355,6 @@ export const createBoxBuildTraceabilityService = (deps: {
         note: input.note,
         closedByMembershipId: actor.membershipId,
       });
-      await traces.markProjectCompleted(actor.projectId);
       await traces.insertEvent({
         projectId: actor.projectId,
         vendorOrgId: actor.vendorOrgId,
@@ -321,6 +380,37 @@ export const createBoxBuildTraceabilityService = (deps: {
       'box build project closed',
     );
     return closure;
+  };
+
+  /**
+   * Take the closure back: the project reads and locks as it did before it was closed. Only the
+   * vendor that closed it may, and only while it is still the project's keeper.
+   */
+  const withdrawClosure = async (actor: TraceActor): Promise<void> => {
+    const project = await resolveKeeper(actor);
+    await db.transaction(async (tx) => {
+      await createBoxBuildProductionRepository(tx).lockProjectPhase(project.id);
+      const traces = createBoxBuildTraceabilityRepository(tx);
+      const current = await traces.lockClosure(actor.projectId);
+      if (!current) {
+        throw createError(404, 'This project is not closed', {
+          code: 'BOXBUILD_CLOSURE_NOT_FOUND',
+        });
+      }
+      if (current.vendorOrgId !== actor.vendorOrgId) throw otherVendorClosure();
+      await traces.deleteClosure(actor.projectId);
+      await traces.insertEvent({
+        projectId: actor.projectId,
+        vendorOrgId: actor.vendorOrgId,
+        kind: 'closure_withdrawn',
+        details: { mode: current.mode, completedOn: current.completedOn },
+        actorMembershipId: actor.membershipId,
+      });
+    });
+    log.info(
+      { projectId: actor.projectId, vendorOrgId: actor.vendorOrgId },
+      'box build project closure withdrawn',
+    );
   };
 
   // ── Reads ─────────────────────────────────────────────────────────
@@ -436,6 +526,7 @@ export const createBoxBuildTraceabilityService = (deps: {
     saveCartons,
     saveUnits,
     saveClosure,
+    withdrawClosure,
     summaryForVendor,
     listUnitsForVendor,
     getUnitForVendor,

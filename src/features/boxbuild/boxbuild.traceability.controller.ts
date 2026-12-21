@@ -1,9 +1,10 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
 import { isUuid } from '../../shared/helpers/helpers.js';
+import { createPoPiRepository } from '../po-pi/po-pi.repository.js';
+import { createProjectCopyRepository } from '../project-copy/project-copy.repository.js';
 import { createRfqRepository } from '../rfq/rfq.repository.js';
 import { createRfqService } from '../rfq/rfq.service.js';
-import { createBoxBuildProductionRepository } from './boxbuild.production.repository.js';
 import { createBoxBuildQuotesRepository } from './boxbuild.quotes.repository.js';
 import { createBoxBuildTraceabilityRepository } from './boxbuild.traceability.repository.js';
 import {
@@ -27,7 +28,8 @@ const service = (req: Request) =>
     repo: createBoxBuildTraceabilityRepository(req.db),
     projects: createBoxBuildQuotesRepository(req.db),
     rfq: createRfqService({ repo: createRfqRepository(req.db) }),
-    production: createBoxBuildProductionRepository(req.db),
+    poPi: createPoPiRepository(req.db),
+    elecbits: createProjectCopyRepository(req.db),
     log: req.log,
   });
 
@@ -81,6 +83,11 @@ export const boxbuildTraceabilityController = {
   saveClosure: async (req: Request, res: Response): Promise<void> => {
     const data: SaveClosureInput = req.body;
     res.json({ closure: await service(req).saveClosure(actorOf(req), data) });
+  },
+
+  withdrawClosure: async (req: Request, res: Response): Promise<void> => {
+    await service(req).withdrawClosure(actorOf(req));
+    res.status(204).end();
   },
 
   vendorSummary: async (req: Request, res: Response): Promise<void> => {
